@@ -1,7 +1,7 @@
 ## BMax — arquivos que existem NESTE repo (leia primeiro o estado de 25/11)
 
 - [project_bmax_estado_2026_11_25.md](project_bmax_estado_2026_11_25.md) — **ESTADO REAL em 25/11/2026 (fonte de verdade)**: Pipefy em produção, funil por etiqueta "RD: Indústria", cashback = só o razão (nunca estimativa), PCI manda na comissão, PCI12/PCI X, pendências. Vence qualquer memória de set/out.
-- [project_bmax_pendencias_atuais.md](project_bmax_pendencias_atuais.md) — **PENDÊNCIAS ATUAIS (10/12/2026; topo = conferências do e-mail do auditor de 11/12 + 6 cards de classe)**: cards divergentes do ZEN, cheques, decisões da margem, despachante dos robôs, Pipefy, negócio e documentação
+- [project_bmax_pendencias_atuais.md](project_bmax_pendencias_atuais.md) — **PENDÊNCIAS ABERTAS (limpa em 10/12/2026 noite; só o que falta)**: conferências de 11/12 (12A, regras novas do vínculo card x nota), ações do time no Pipefy, auditor/robôs, Agente PCI, Pipefy/cadastro, futuro
 - [Política Comercial BMax V9](reference_bmax_politica_comercial.md) — regras de pagamento/desconto/frete/brinde/demonstração que o auditor usa; sem menção a juros = sem juros.
 - [project_bmax_pci12_historico_compra_2027.md](project_bmax_pci12_historico_compra_2027.md) — RETOMAR: PCI 12 só para revenda cujo grupo comprou o modelo em 6 meses; regras fechadas, não implementado
 - [project_bmax_agente_pci_2026_11_30.md](project_bmax_agente_pci_2026_11_30.md) — **Agente PCI (estado 01/12/2026), LIGADO em modo gravar**: blindagem por CNPJ (card vai para Perdidos), reanálise de Incompletos, CEP, resumo 06h em tabela + planilha, limite 50/dia, variáveis da Vercel, incidente do token, o que NÃO faz
