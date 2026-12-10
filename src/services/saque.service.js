@@ -9,6 +9,23 @@ function gerarCodigoCheque() {
     return `BMAX-${ano}-${rand}`;
 }
 
+// REVENDA DESATIVADA = SAQUE BLOQUEADO (André, 10/12/2026, caso WST inadimplente; Política BMax cap. 4: inadimplência tira a revenda do
+// programa). Desativar em Gestão → Revendas BMax tira a revenda do Motor E bloqueia pedir/aprovar saque. O saldo fica congelado (não é apagado)
+// e volta a poder ser usado quando a revenda for reativada. Bloqueada = existe cadastro com esse nome (nome, nome no RD ou grupo) e NENHUM ativo.
+// Se não der para consultar o cadastro, bloqueia por segurança (dinheiro).
+async function revendaBloqueada(nome) {
+    const n = String(nome || "").trim();
+    if (!n) return false;
+    const { sbSistemasService } = require("../config/supabaseSistemas");
+    const enc = encodeURIComponent(n.replace(/[(),]/g, " "));
+    let rows;
+    try { rows = await sbSistemasService(`/comercial_revendas_bmax?select=nome,nome_rd,grupo,ativo&or=(nome.eq.${enc},nome_rd.eq.${enc},grupo.eq.${enc})`); }
+    catch (e) { throw new Error("Não foi possível confirmar o cadastro da revenda; saque não liberado. Tente de novo em instantes."); }
+    if (!Array.isArray(rows) || !rows.length) return false;
+    return !rows.some(r => r.ativo !== false);
+}
+const MSG_BLOQUEIO = rev => `A revenda ${rev} está desativada no BMax (ex.: inadimplência): o saque está bloqueado e o saldo fica congelado até ela ser reativada em Gestão → Revendas BMax.`;
+
 // Grupo do login da revenda (o saldo que ela vê é a soma das lojas do grupo; o saque precisa usar a mesma base)
 async function grupoDoLogin(revenda) {
     const rows = await sequelize.query(`SELECT grupo FROM "Revendas" WHERE name = :revenda AND grupo IS NOT NULL AND grupo <> '' LIMIT 1`, { replacements: { revenda }, type: QueryTypes.SELECT });
@@ -18,6 +35,7 @@ async function grupoDoLogin(revenda) {
 async function solicitarSaque(revenda, representante, valor, tipoUso, grupo = null) {
     grupo = grupo || await grupoDoLogin(revenda);
     revenda = grupo || await nomeUnico(revenda, "revenda");   // o saque é do GRUPO (carteira única)
+    if (await revendaBloqueada(revenda)) throw new Error(MSG_BLOQUEIO(revenda));
     const saldo = grupo ? await getSaldoGrupo(revenda, grupo) : await getSaldo(revenda);
     if (valor > saldo) {
         throw new Error(`Saldo insuficiente. Disponivel: R$ ${saldo.toFixed(2)}`);
@@ -52,6 +70,7 @@ async function aprovarSaque(saqueId, representante) {
     if (saque.status !== "pendente") throw new Error(`Saque ja esta ${saque.status}`);
 
     const grupo = await grupoDoLogin(saque.revenda);
+    if (await revendaBloqueada(saque.revenda)) throw new Error(MSG_BLOQUEIO(saque.revenda));
     const saldo = grupo ? await getSaldoGrupo(saque.revenda, grupo) : await getSaldo(saque.revenda);
     if (Number(saque.valor) > saldo + 0.005) throw new Error(`Saldo insuficiente. Disponivel: R$ ${saldo.toFixed(2)}`);
 
@@ -127,4 +146,4 @@ function erroAprovacaoEmNome(solicitante, usuario) {
     return null;
 }
 
-module.exports = { erroAprovacaoEmNome, solicitarSaque, aprovarSaque, recusarSaque, marcarUtilizado, listarSaques };
+module.exports = { revendaBloqueada, erroAprovacaoEmNome, solicitarSaque, aprovarSaque, recusarSaque, marcarUtilizado, listarSaques };

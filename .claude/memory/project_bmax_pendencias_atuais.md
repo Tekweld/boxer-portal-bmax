@@ -22,7 +22,7 @@ Só entra aqui o que AINDA NÃO foi resolvido. O que já foi feito está em `Doc
 
 ## 1b. Revenda inadimplente (WST, 10/12/2026) — decidir e construir
 
-7b. **Bloqueio por inadimplência** (Política BMax cap. 4: inadimplência zera a nota e tira a revenda do programa). Hoje o único controle é **Gestão → Revendas BMax → Desativar**: tira a revenda do Motor (tela e Agente PCI/auditor não a escolhem mais). Mas NÃO bloqueia: login da revenda, novos créditos de cashback em vendas dela, pedido de saque do saldo (WST tem R$ 7.995,75), nem os cards abertos que já estão com ela (PCI 12/12A). Falta o André decidir o que o bloqueio faz em cada ponto e construir um "bloqueio temporário" reversível.
+7b. **Bloqueio por inadimplência (WST)** (Política BMax cap. 4). **Desativar em Gestão → Revendas BMax** tira a revenda do Motor e (código de 10/12 noite, ver DOCUMENTACAO_TECNICA "Revenda desativada") **bloqueia pedir/aprovar saque** com o saldo congelado (WST R$ 7.995,75). A WST tem 3 cadastros (1 inativo, 2 ativos no grupo WST): desativar os 2. **Falta decidir/construir:** login da revenda, novos créditos de vendas que fecharem, cards abertos com ela (PCI 12/12A).
 
 ## 2. Ação do time no Pipefy (o auditor só aponta)
 

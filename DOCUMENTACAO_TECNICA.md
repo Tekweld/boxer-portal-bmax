@@ -630,3 +630,11 @@ Código: `src/services/vendasZen.service.js` (regra do vínculo), `auditor.servi
 - **Aviso "sem nota":** agora diz a janela exata ("entre dd/mm e dd/mm, 30 dias antes/depois do fechamento").
 - **Máquina do card no aviso de produto:** sai legível (`Outro`, não `["Outro"]`).
 - **Limite conhecido:** o login do ZEN com o `.env` local devolve "auth 400" (credencial local antiga); em produção funciona. Conferência local só pelas notas guardadas em `bmax_venda_nf` (que guarda só as notas ligadas).
+
+## Revenda desativada: fora do Motor e saque bloqueado (10/12/2026, caso WST inadimplente)
+
+- **Onde:** Gestão → Revendas BMax → **Desativar** (PATCH `/api/admin/revendas-bmax/:id` com `ativo:false`), gravado em `comercial_revendas_bmax.ativo` no Supabase **boxer-sistemas**. Essa tabela é a fonte compartilhada: o Motor PCI (`bmax-motor`, `r.ativo !== false`), o Portal (`motorPciDados`/`motorPci`, `ativo=eq.true` nas listas) e os demais sistemas que leem o cadastro passam a ignorar a revenda na hora, sem deploy.
+- **Efeitos:** (1) sai do Motor: nenhum lead novo é direcionado a ela (tela do Motor, Agente PCI e auditor); (2) **saque bloqueado** (`saque.service.revendaBloqueada`): pedir saque (revenda, representante em nome dela ou admin) e aprovar saque pendente devolvem erro; o saldo fica **congelado**, não é apagado, e volta a valer ao reativar.
+- **Regra de bloqueio:** bloqueada = existe cadastro com o nome (nome, nome no RD ou grupo) e NENHUM deles ativo. Revenda com várias lojas no mesmo grupo (ex.: WST tem 3 cadastros, 2 ativos em 10/12) só fica bloqueada quando TODAS as lojas forem desativadas. Se o cadastro não puder ser consultado, o saque não é liberado (segurança).
+- **Ainda NÃO bloqueia** (decisão pendente do André): login da revenda, novos créditos de cashback de vendas que fecharem, cards abertos que já estão com ela (PCI 12/12A).
+- **Política:** Política Comercial BMax cap. 4: inadimplência zera a nota e tira a revenda do programa.
