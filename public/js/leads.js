@@ -223,8 +223,24 @@ function render() {
     atualizarCashbackAdmin(rev);
   }
   // Revenda e representante: o valor vem do saldo real do extrato (cashback.js → updateDashCashback). Nunca estimativa.
+  // REVENDA SELECIONADA (André, 10/12/2026): o card acompanha o filtro. Representante: soma da SUA comissão já creditada nas vendas da revenda
+  // escolhida (valor de cada card, que vem do extrato); sem revenda = saldo total do extrato, como antes. Admin: saldo da revenda escolhida.
   const cashLabel = $("statCashback")?.querySelector(".k");
-  if (cashLabel) cashLabel.textContent = session.role === "representante" ? "Comissao Total" : "Cashback Total";
+  const revNome = rev !== "all" ? ($("filter").selectedOptions[0]?.textContent || rev) : "";
+  if (cashLabel) cashLabel.textContent = (session.role === "representante" ? "Comissao" : "Cashback") + (revNome ? " · " + revNome : " Total");
+  if (session.role === "representante") {
+    const box = $("statCashback");
+    if (rev !== "all") {
+      const daRevenda = API_LEADS.filter(l => normalizeText(l.revendaGrupo || l.revenda) === normalizeText(rev));
+      const soma = daRevenda.reduce((t, l) => t + (Number(l.cashback) || 0), 0);
+      const el = $("statCashbackVal");
+      if (el) { el.textContent = `R$ ${soma.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; el.className = soma > 0 ? "cashback-positive" : ""; }
+      if (box) box.title = "Sua comissão já creditada nas vendas desta revenda. Sem revenda selecionada, o card mostra o saldo total do extrato.";
+    } else {
+      if (typeof updateDashCashback === "function") updateDashCashback();
+      if (box) box.title = "Saldo total da sua comissão no extrato (créditos menos saques e vencidos).";
+    }
+  }
   // Funcionário Boxer não tem carteira de cashback/comissão: esconde o card (e o atalho para o extrato)
   const cardCash = $("statCashback"); if (cardCash) cardCash.classList.toggle("hidden", session.role === "funcionario");
 
@@ -495,7 +511,9 @@ function ordemPci(k) { const m = /^PCI(\d+)([AB])?$/.exec(k); return m ? Number(
 function atualizarBarraPci() {
   const bar = $("pciBar"); if (!bar) return;
   if (session.role === "revenda") { bar.classList.add("hidden"); return; }
-  const abertos = API_LEADS;   // contagem sobre todos os leads carregados (ignora a busca/filtro atual para o admin ver o panorama)
+  // contagem sobre os leads da revenda selecionada (todas = panorama completo); ignora a busca e o próprio filtro de PCI (André, 10/12/2026)
+  const revSel = $("filter") ? $("filter").value : "all";
+  const abertos = revSel && revSel !== "all" ? API_LEADS.filter(l => normalizeText(l.revendaGrupo || l.revenda) === normalizeText(revSel)) : API_LEADS;
   const cont = {}; abertos.forEach(l => { const k = pciChave(l); cont[k] = (cont[k] || 0) + 1; });
   const chaves = Object.keys(cont).sort((a, b) => ordemPci(a) - ordemPci(b));
   if (!chaves.length) { bar.classList.add("hidden"); return; }

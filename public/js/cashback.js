@@ -427,6 +427,7 @@ async function refreshCashback() {
 
 function updateDashCashback() {
     if (session.role !== "revenda" && session.role !== "representante") return;   // revenda e representante: só o saldo real do extrato
+    if (session.role === "representante" && $("filter") && $("filter").value !== "all") return;   // revenda selecionada: o card mostra a comissão dela (leads.js)
     const el = $("statCashbackVal");
     if (!el) return;
     el.textContent = `R$ ${fmtBRL(CASHBACK_SALDO)}`;
