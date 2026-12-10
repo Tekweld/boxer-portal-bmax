@@ -259,25 +259,27 @@ async function checarCnpjProprio(ctx) {
     return achadosCnpjProprio(await ctx.db.cardsComCnpj());
 }
 
-// NOME NO CAMPO REPRESENTANTE SEM CADASTRO (André, 10/12/2026): todo nome usado num card precisa ser influenciador (influenciadores.js), funcionário da
-// Boxer (e-mail @boxersoldas.com.br no pipe ou no Portal) ou representante cadastrado no Portal. O que sobra vira aviso para cadastrar.
+// NOME NO CAMPO REPRESENTANTE A AJUSTAR (André, 10/12/2026): opção do Pipefy é sempre válida (representante BMax, representante/funcionário Boxer de fora
+// do BMax ou influenciador). Cobra só "Outro" e nome que não é opção do Pipefy, em card em aberto ou vendido (perdido não interessa).
 async function checarRepSemCadastro(ctx) {
     const I = require("./influenciadores");
-    const usados = new Map();
-    for (const c of await ctx.cards()) { const r = String(c.representante || "").trim(); if (r) usados.set(r, (usados.get(r) || 0) + 1); }
-    const { sbSistemasService } = require("../config/supabaseSistemas");
-    const cadastro = await sbSistemasService("/comercial_representantes_bmax?select=nome,rd_alias,email");
-    if (!Array.isArray(cadastro)) throw new Error("cadastro de representantes ilegível");
-    const pessoas = [];
-    try { const adm = await sbSistemasService("/comercial_bmax_admins?select=nome,email"); if (Array.isArray(adm)) pessoas.push(...adm); } catch (e) { /* segue com o pipe */ }
+    const perdido = new Set([C.RD_STAGE_PERDIDO, C.RD_STAGE_PERDIDO_REVENDA, C.RD_STAGE_EXCLUIDO].filter(Boolean));
+    const usados = new Map(), exemplos = new Map();
+    for (const c of await ctx.cards()) {
+        if (perdido.has(c.etapaId)) continue;
+        const r = String(c.representante || "").trim(); if (!r) continue;
+        usados.set(r, (usados.get(r) || 0) + 1);
+        if (!exemplos.has(r)) exemplos.set(r, []);
+        if (exemplos.get(r).length < 30) exemplos.get(r).push({ id: c.id, nome: c.nome, responsavel: c.responsavel || "" });
+    }
     const pf = ctx.pipefyFetch || require("./pipefy.service").pipefyFetch;
-    const r = await pf(`query($id: ID!) { pipe(id: $id) { members { user { name email } } } }`, { id: "307242360" });
-    for (const m of ((r && r.pipe && r.pipe.members) || [])) if (m.user) pessoas.push({ nome: m.user.name, email: m.user.email });
-    return I.nomesSemCadastro({ usados, cadastro, pessoasBoxer: pessoas }).map(x => ({
+    const r = await pf(`query($id: ID!) { pipe(id: $id) { start_form_fields { id options } } }`, { id: "307242360" });
+    const campo = ((r && r.pipe && r.pipe.start_form_fields) || []).find(f => f.id === "representante");
+    return I.nomesSemCadastro({ usados, opcoes: (campo && campo.options) || [] }).map(x => ({
         chave: `rep_sem_cadastro:${x.nome.toLowerCase()}`, grupo: "pessoas", checagem: "rep_sem_cadastro", severidade: "media",
-        titulo: `"${x.nome}" está no campo Representante de ${x.cards} card(s), mas não é representante cadastrado no Portal, nem funcionário da Boxer, nem influenciador`,
-        detalhe: { nome: x.nome, cards: x.cards },
-        acao: `Se for representante: cadastrar no Portal (aba Representantes, com o mesmo nome do Pipefy). Se for influenciador: incluir em AUDITOR_INFLUENCIADORES (hoje: ${I.influenciadoresAtuais().join(", ")}). Se for funcionário: o nome no Pipefy precisa bater com o usuário @boxersoldas.com.br.`,
+        titulo: `Representante "${x.nome}" em ${x.cards} card(s) em aberto ou vendidos: ${x.motivo}`,
+        detalhe: { nome: x.nome, total: x.cards, cards: exemplos.get(x.nome) || [] },
+        acao: "Trocar pelo representante certo (representante BMax, representante/funcionário da Boxer ou influenciador) ou \"Sem representante\".",
     }));
 }
 
@@ -771,7 +773,7 @@ const TEMAS = [
     ["cheque_codigo_desconhecido", "18. Pedido do ZEN cita cheque que não existe no Portal"],
     ["credito_fora_escopo", "20. Comissão creditada em venda fora do escopo BMax (consumível ou fora da tabela)"],
     ["cnpj_proprio", "21. Card com o CNPJ da própria empresa (Tekweld/Boxer): teste ou cadastro errado"],
-    ["rep_sem_cadastro", "22. Nome no campo Representante sem cadastro (nem representante, nem funcionário, nem influenciador)"],
+    ["rep_sem_cadastro", "22. Representante \"Outro\" ou nome fora das opções do Pipefy (ajustar no card)"],
 ];
 const ORDEM_SEV = { alta: 0, media: 1, baixa: 2 };
 const ordemTema = c => { const i = TEMAS.findIndex(t => t[0] === c); return i < 0 ? TEMAS.length : i; };

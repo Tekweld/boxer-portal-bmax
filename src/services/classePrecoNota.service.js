@@ -69,6 +69,46 @@ function classePelaNota(itens, uf, tab) {
     return { classe: c, origem: `preço da nota do ZEN = Classe ${c} da tabela de preços 2 (${det.map(x => `${x.modelo} R$ ${x.preco.toLocaleString("pt-BR")}`).join("; ")}, ${uf || "SP"})`, detalhes: det };
 }
 
+// SEM NOTA: VALOR DO CARD (André, 10/12/2026). Considera que o "Valor total" do card é SÓ a máquina listada em Máquina de interesse (sem frete, juros
+// ou outros produtos). Se o valor (÷ quantidade escrita no card, senão 1) bater com UMA classe da tabela 2 com o mesmo erro ≤ 0,15%, marca. Se o valor
+// tiver frete/outros itens, ele não bate com nenhuma classe e nada é marcado (a chance de bater por acaso, com 0,15%, é pequena).
+// maquinas: opções marcadas em Máquina de interesse (precisa ser UM modelo). -> mesmo formato de classePelaNota.
+const comp = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+function produtosDaMaquina(opcao, tab) {
+    const chaves = [comp(opcao)];
+    const pal = String(opcao || "").trim().split(/\s+/);
+    if (pal.length >= 2) chaves.push(comp(pal.slice(1).join(" ")));   // "Laser LQ1250" -> "lq1250"
+    const out = [];
+    for (const p of tab.produtos.values()) {
+        if (!GRUPOS.has(p.grupo) || !(Number(p.pv_sp) > 0)) continue;
+        const k = comp(String(p.modelo).split(/\s+-\s+|\s/)[0]);
+        if (chaves.some(c => c.length >= 4 && k === c)) out.push(p);
+    }
+    return out;
+}
+function lerValorCard(v) {
+    const s = String(v == null ? "" : v).replace(/[^\d,.-]/g, "");
+    if (!s) return null;
+    const n = s.includes(",") ? Number(s.replace(/\./g, "").replace(",", ".")) : Number(s);
+    return n > 0 ? n : null;
+}
+function classePeloValor({ valor, maquinas = [], qtd = 1, uf, tab }) {
+    const v = lerValorCard(valor);
+    if (!v) return { classe: null, motivo: "o card não tem Valor total" };
+    const modelos = maquinas.filter(m => !/^(outro|nao sabe|consumiveis|laser \(modelo nao informado\)|robo \/ braco robotico)$/i.test(String(m).normalize("NFD").replace(/[̀-ͯ]/g, "").trim()));
+    if (modelos.length !== 1) return { classe: null, motivo: modelos.length ? "o card tem mais de uma Máquina de interesse" : "o card não tem uma máquina da tabela em Máquina de interesse" };
+    const prods = produtosDaMaquina(modelos[0], tab);
+    if (!prods.length) return { classe: null, motivo: `a máquina "${modelos[0]}" não foi achada na tabela de preços 2` };
+    const achados = new Map();
+    for (const p of prods) {
+        const r = classePelaNota([{ produto_codigo: p.codigo, quantidade: qtd, valor_produto: v }], uf, tab);
+        if (r.classe) achados.set(r.classe, p);
+    }
+    if (achados.size !== 1) return { classe: null, motivo: `o Valor total do card (R$ ${v.toLocaleString("pt-BR")}${qtd > 1 ? ` ÷ ${qtd}` : ""}) não bate com uma classe da tabela 2 para ${modelos[0]} (pode ter frete, outros itens ou preço negociado)` };
+    const [c, p] = [...achados][0];
+    return { classe: c, origem: `Valor total do card (R$ ${v.toLocaleString("pt-BR")}${qtd > 1 ? ` ÷ ${qtd} máquinas` : ""}) = Classe ${c} da tabela de preços 2 para ${p.modelo} (${uf || "SP"}); o card não tem nota do ZEN ligada` };
+}
+
 // Itens das notas ligadas ao card (bmax_venda_card_nf, gravado pela checagem vendas_zen do auditor)
 async function itensDoCard(sequelize, cardId) {
     const { QueryTypes } = require("sequelize");
@@ -76,4 +116,6 @@ async function itensDoCard(sequelize, cardId) {
         JOIN bmax_venda_nf_item i ON i.nf_id = n.nf_id WHERE cn.card_id::text = :c`, { replacements: { c: String(cardId) }, type: QueryTypes.SELECT });
 }
 
-module.exports = { classePelaNota, montarTabela, carregarTabela, itensDoCard, TOLERANCIA };
+const CLASSE_DESDE = "2026-12-01";   // André, 10/12/2026: só vendas fechadas a partir de dezembro/2026 (tabela atual)
+
+module.exports = { classePelaNota, classePeloValor, produtosDaMaquina, lerValorCard, montarTabela, carregarTabela, itensDoCard, TOLERANCIA, CLASSE_DESDE };

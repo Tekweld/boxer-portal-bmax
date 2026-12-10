@@ -277,8 +277,12 @@ describe("coerência de revenda e representante com o Motor (09/12/2026)", () =>
         expect(r).toEqual({ plano: [], avisos: [] });
     });
     test("revenda e representante reais diferentes do Motor: só avisa, não corrige", () => {
+        require("./influenciadores")._definirCadastro(["Fulano"]);   // representante BMax: a diferença com a cobertura é avisada
         const r = C.planejarRevendaRep({ revenda: "Outra", representante: "Fulano", analise: an(), opcoes });
         expect(r.plano).toEqual([]); expect(r.avisos).toHaveLength(2);
+        require("./influenciadores")._definirCadastro(["Outro BMax"]);   // representante de fora do BMax: mantido, sem aviso
+        expect(C.planejarRevendaRep({ revenda: "Outra", representante: "Fulano", analise: an(), opcoes }).avisos).toHaveLength(1);
+        require("./influenciadores")._definirCadastro(null);
     });
     test("confiança média, lead de revenda ou item acessório: não julga", () => {
         expect(C.planejarRevendaRep({ revenda: "Sem revenda", representante: "Sem representante", analise: an({}, "boxer", "media"), opcoes })).toEqual({ plano: [], avisos: [] });

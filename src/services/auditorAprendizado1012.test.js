@@ -1,14 +1,25 @@
 // Ajustes de conhecimento do auditor pedidos pelo André em 10/12/2026
-const { ehInfluenciador, nomesSemCadastro } = require("./influenciadores");
+const { ehInfluenciador, nomesSemCadastro, mantemRepresentante, _definirCadastro } = require("./influenciadores");
 const { planejarRevendaRep, porqueNaoPreencheu, maquinaDosTextos } = require("./auditorCorrecoes.service");
 const { acharConfirmacaoMudanca, ehConfirmacaoMudanca } = require("./justificativaDivergencia.service");
 
 describe("influenciador de demanda no campo Representante", () => {
     afterEach(() => { delete process.env.AUDITOR_INFLUENCIADORES; });
-    test("nome sem cadastro: não é representante cadastrado, nem funcionário @boxersoldas, nem influenciador", () => {
-        const usados = new Map([["Caio P Mancini", 400], ["Cristina Perez", 310], ["SANTOS", 11], ["RPC - Robertinho", 4], ["José Maria", 3], ["Sem representante", 900], ["Outro", 300], ["Fulano Externo", 1]]);
-        const r = nomesSemCadastro({ usados, cadastro: [{ nome: "Caio P Mancini" }], pessoasBoxer: [{ nome: "Cristina Perez da Silva", email: "cristina@boxersoldas.com.br" }, { nome: "Fulano Externo", email: "fulano@gmail.com" }] });
-        expect(r).toEqual([{ nome: "José Maria", cards: 3 }, { nome: "Fulano Externo", cards: 1 }]);
+    beforeEach(() => _definirCadastro(["Caio P Mancini", "Victor VLM"]));
+    afterAll(() => _definirCadastro(null));
+    test("checagem 22: só cobra \"Outro\" e nome fora das opções do Pipefy", () => {
+        const usados = new Map([["Caio P Mancini", 40], ["Joyce Florencio", 6], ["SANTOS", 2], ["Outro", 12], ["Sem representante", 90], ["Nome Antigo", 1]]);
+        const r = nomesSemCadastro({ usados, opcoes: ["Sem representante", "Caio P Mancini", "Joyce Florencio", "SANTOS", "Outro"] });
+        expect(r.map(x => x.nome)).toEqual(["Outro", "Nome Antigo"]);
+    });
+    test("robô mantém representante/funcionário Boxer de fora do BMax e influenciador; pode trocar vazio, Outro e representante BMax", () => {
+        expect(mantemRepresentante("Joyce Florencio")).toBe(true);
+        expect(mantemRepresentante("SANTOS")).toBe(true);
+        expect(mantemRepresentante("Victor VLM")).toBe(false);
+        expect(mantemRepresentante("Outro")).toBe(false);
+        expect(mantemRepresentante("")).toBe(false);
+        _definirCadastro(null);
+        expect(mantemRepresentante("Victor VLM")).toBe(true);   // sem cadastro carregado: lado seguro
     });
     test("SANTOS e RPC - Robertinho são influenciadores por padrão; lista configurável", () => {
         expect(ehInfluenciador("SANTOS")).toBe(true);
@@ -124,5 +135,21 @@ describe("botões do e-mail para aviso de mudança", () => {
         const b = ML.linksDaMudanca({ id: 7, campo: "pci", antes: "", depois: "PCI10" });
         expect(b.certa).toMatch(/\/api\/auditor\/mudanca\/7\/certa/);
         expect(b.voltar).toBeNull();
+    });
+});
+
+describe("Classe de preço pelo Valor total do card (sem nota)", () => {
+    const { montarTabela, classePeloValor } = require("./classePrecoNota.service");
+    const mults = [0.82143, 0.85714, 0.87857, 0.89286, 0.91429, 0.928571].map((v, i) => ({ segmento: "Boxer", categoria_grupo: "Máquinas", classe: i + 1, valor: v }));
+    const tab = montarTabela({ prods: [{ codigo: "HC82", modelo: "HARDCUT82 - Corte plasma", pv_sp: 11750.44, categoria_id: 1 }], cats: [{ id: 1, categoria_grupo: "Máquinas" }], ests: [{ uf: "SP", mult_4_icms: 1, mult_total: 1.5 }], mults });
+    const v4 = 11750.44 / 0.985 * 0.89286;
+    test("valor = só a máquina, Classe 4; com 2 máquinas divide", () => {
+        expect(classePeloValor({ valor: v4.toFixed(2), maquinas: ["Hardcut 82"], uf: "SP", tab }).classe).toBe(4);
+        expect(classePeloValor({ valor: (2 * v4).toFixed(2), maquinas: ["Hardcut 82"], qtd: 2, uf: "SP", tab }).classe).toBe(4);
+    });
+    test("valor com frete, duas máquinas ou sem máquina: não marca", () => {
+        expect(classePeloValor({ valor: (v4 + 350).toFixed(2), maquinas: ["Hardcut 82"], uf: "SP", tab }).classe).toBeNull();
+        expect(classePeloValor({ valor: v4.toFixed(2), maquinas: ["Hardcut 82", "Hardmig 555 MV"], uf: "SP", tab }).classe).toBeNull();
+        expect(classePeloValor({ valor: v4.toFixed(2), maquinas: ["Outro"], uf: "SP", tab }).classe).toBeNull();
     });
 });

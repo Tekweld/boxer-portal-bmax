@@ -311,7 +311,7 @@ function planejarRevendaRep({ revenda, representante, analise, opcoes = {} }) {
         if (opc) out.plano.push({ campo: "representante", rotulo: "Representante", de: representante, para: opc, motivo: `a cobertura do município tem o representante ${r.representante}` });
         else out.avisos.push(`"Sem representante", mas a cobertura indica ${r.representante} e ele não está nas opções do Pipefy`);
     } else if (!semRep && String(representante || "").trim() && r.representante && !igual(representante, r.representante)
-        && !require("./influenciadores").ehInfluenciador(representante)) {   // influenciador de demanda no lugar do representante é válido (André, 10/12/2026)
+        && !require("./influenciadores").mantemRepresentante(representante)) {   // influenciador ou representante/funcionário Boxer de fora do BMax é válido (André, 10/12/2026)
         out.avisos.push(`representante "${String(representante).trim()}" difere do da cobertura (${r.representante})`);
     }
     return out;
@@ -535,10 +535,18 @@ async function verificarVendidos(cards, d, opts = {}) {
         }
         // CLASSE DE PREÇO VAZIA (André, 10/12/2026): sai do preço da nota do ZEN ligada ao card (classePrecoNota.service.js); sem nota ou preço fora da tabela, diz o motivo
         let motivoClasse = null;
-        if (!campoDoCard(raw, "classe_de_pre_o").trim() && d.classeDaNota) {
+        // Só vendas fechadas a partir de 01/12/2026 (a tabela 2 atual); nota do ZEN primeiro, sem nota o Valor total do card (só a máquina listada).
+        const fechouDesde = !!(dt && dt >= new Date(`${require("./classePrecoNota.service").CLASSE_DESDE}T00:00:00-03:00`));   // data de fechamento ou entrada na fase vendida
+        if (!campoDoCard(raw, "classe_de_pre_o").trim() && d.classeDaNota && !fechouDesde) motivoClasse = "venda fechada antes de 01/12/2026: a classe automática só vale da tabela atual em diante (preencher pelo pedido)";
+        else if (!campoDoCard(raw, "classe_de_pre_o").trim() && d.classeDaNota) {
             try {
                 const uf = (/\(([A-Z]{2})\)/.exec(campoDoCard(raw, "estado")) || [])[1] || null;
-                const cn = await d.classeDaNota(c.id, uf);
+                let cn = await d.classeDaNota(c.id, uf);
+                if (cn && cn.semNota && d.classeDoValor) {
+                    let maqs = []; try { maqs = JSON.parse(campoDoCard(raw, "m_quina_de_interesse") || "[]"); } catch (e) { maqs = [campoDoCard(raw, "m_quina_de_interesse")].filter(Boolean); }
+                    const { qtd } = require("./motorPci.service").quantidadeDe([campoDoCard(raw, "produtos"), campoDoCard(raw, "notas")].join(" "));
+                    cn = await d.classeDoValor({ valor: campoDoCard(raw, "valor_total"), maquinas: maqs, qtd, uf });
+                }
                 if (cn && cn.classe) planos.push({ campo: "classe_de_pre_o", rotulo: "Classe de preço", lacuna: "Classe de preço", para: `Classe ${cn.classe}`, origem: cn.origem });
                 else motivoClasse = cn ? cn.motivo : null;
             } catch (e) { motivoClasse = "não consegui ler a nota do ZEN nesta rodada"; }
@@ -656,7 +664,11 @@ async function rodar({ modo = modoAtual(), deps = {} } = {}) {
     const cards = linhas.map(r => (typeof r.card === "string" ? JSON.parse(r.card) : r.card));
     const membros = indexarMembros(((await d.pipefyFetch(`query($id: ID!) { pipe(id: $id) { members { user { id name email } } } }`, { id: PIPE_ID })).pipe.members || []).map(m => m.user));
     await require("./influenciadores").carregarInfluenciadores({ pipefyFetch: d.pipefyFetch });   // lista automática (opções do Pipefy - cadastro - pessoas da Boxer)
-    if (!d.classeDaNota) { const CN = require("./classePrecoNota.service"); d.classeDaNota = async (cardId, uf) => CN.classePelaNota(await CN.itensDoCard(sequelize, cardId), uf, await CN.carregarTabela()); }
+    if (!d.classeDaNota) {
+        const CN = require("./classePrecoNota.service");
+        d.classeDaNota = async (cardId, uf) => { const it = await CN.itensDoCard(sequelize, cardId); return it.length ? CN.classePelaNota(it, uf, await CN.carregarTabela()) : { classe: null, semNota: true, motivo: "o card não tem nota do ZEN ligada" }; };
+        d.classeDoValor = async args => CN.classePeloValor({ ...args, tab: await CN.carregarTabela() });
+    }
     let _ctxMotor = null;
     d.contextoMotor = async () => (_ctxMotor = _ctxMotor || await d.motor.carregarContexto());
     d.papeis = new Map();
