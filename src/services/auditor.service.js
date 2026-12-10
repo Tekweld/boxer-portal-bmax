@@ -23,6 +23,7 @@ const TOLERANCIA_SALDO = 0.01;
 
 const brl = x => "R$ " + Number(x).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hojeBRT = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+const maquinaLegivel = m => { try { const a = JSON.parse(m); if (Array.isArray(a)) return a.join(", "); } catch (e) { /* texto simples */ } return String(m || "").trim(); };
 const dataBr = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${m[3]}/${m[2]}/${m[1]}` : "?"; };
 const linkCard = id => (/^\d+$/.test(String(id)) ? `https://app.pipefy.com/open-cards/${id}` : null);
 const VENDA = new Set([C.RD_STAGE_VENDIDO, C.RD_STAGE_VENDA_EFETIVADA, C.RD_STAGE_ENTREGA_TECNICA]);
@@ -561,7 +562,7 @@ async function checarVendasZen(ctx) {
     await Promise.all(Array.from({ length: 6 }, async () => {
         while (fila.length) {
             const cnpj = fila.shift();
-            try { const todas = await ctx.zen.notasDoCnpj(cnpj); if (V.ehCnpjDoGrupo(cnpj, todas)) grupo.add(cnpj); else nfsPorCnpj.set(cnpj, todas.filter(V.ehNotaDeVenda)); } catch (e) { falhas++; logger.warn({ message: "Auditor: falha ao ler notas do ZEN", error: e.message }); }
+            try { const todas = await ctx.zen.notasDoCnpj(cnpj); if (V.ehCnpjDoGrupo(cnpj, todas)) grupo.add(cnpj); else nfsPorCnpj.set(cnpj, V.paraConferir(todas)); } catch (e) { falhas++; logger.warn({ message: "Auditor: falha ao ler notas do ZEN", error: e.message }); }
         }
     }));
     if (cnpjs.length && falhas === cnpjs.length) throw new Error("não foi possível ler nenhuma nota do ZEN");
@@ -650,7 +651,7 @@ async function checarVendasZen(ctx) {
             if (p.ok === false) {
                 achados.push({
                     chave: `venda_produto_zen:${c.id}`, grupo: "cards", checagem: "venda_produto_zen", severidade: "media",
-                    titulo: `"${c.nome}" (${brl(c.valor)}): card diz "${String(c.maquina).trim()}" e a nota ${r.nota} vendeu ${itens.map(i => i.descricao).filter(Boolean).slice(0, 3).join("; ").slice(0, 120) || "(itens sem descrição)"}${respTxt(c)}`,
+                    titulo: `"${c.nome}" (${brl(c.valor)}): card diz "${maquinaLegivel(c.maquina)}" e a nota ${r.nota} vendeu ${itens.map(i => i.descricao).filter(Boolean).slice(0, 3).join("; ").slice(0, 120) || "(itens sem descrição)"}${respTxt(c)}`,
                     detalhe: { ...base, maquinaCard: c.maquina, nota: r.nota, itens: itens.map(i => i.descricao).slice(0, 10) },
                     link: linkCard(c.id),
                     acao: "Se o cliente realmente comprou outro produto, corrigir a máquina (e o PCI/segmento, se mudar) no card do Pipefy. Se a nota não é dessa venda, conferir o vínculo. O auditor não altera nada.",

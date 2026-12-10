@@ -20,7 +20,13 @@ const difDias = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);
 
 // SÓ NOTA DE VENDA (André, 10/12/2026, casos Viviane e Jjcorp): remessa de demonstração, saída de brinde etc. não são venda e não podem ser
 // ligadas a card. Vale "Venda..." (inclui "Venda não contribuinte") e "Remessa venda futura" (entrega de venda faturada antes). Sem a operação: aceita.
-const ehNotaDeVenda = n => { const op = String((n && n.cab && n.cab.operacao_fiscal) || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); return !op || /^venda/.test(op) || /venda\s+futura/.test(op); };
+// BRINDE (caso Rosman, 10/12/2026): card R$ 40.359 = nota de venda R$ 40.120 + nota de brinde R$ 239. A nota de brinde só entra SOMADA a uma nota de
+// venda, nunca sozinha (caso Jjcorp: card ligado só a uma saída de brinde).
+const opDe = n => String((n && n.cab && n.cab.operacao_fiscal) || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const ehBrinde = n => /brinde/.test(opDe(n));
+const ehNotaDeVenda = n => { const op = opDe(n); return !op || /^venda/.test(op) || /venda\s+futura/.test(op); };
+// nota que pode entrar na conferência (venda, ou brinde como complemento); marca o brinde
+const paraConferir = nfs => (nfs || []).filter(n => ehNotaDeVenda(n) || ehBrinde(n)).map(n => (ehBrinde(n) ? { ...n, soComplemento: true } : n));
 // CNPJ DA PRÓPRIA EMPRESA no card (caso Viviane: card com o CNPJ da Tekweld, ligado a uma remessa de demonstração em nome da Tekweld).
 const CNPJ_GRUPO = new Set(["13881630000164"]);   // Tekweld Importação e Comércio de Máquinas Industriais
 const ehCnpjDoGrupo = (cnpj, nfs) => CNPJ_GRUPO.has(so(cnpj)) || (nfs || []).some(n => /tekweld|boxer\s+soldas/i.test(String((n.cab && n.cab.cliente && n.cab.cliente.nome) || "")));
@@ -50,22 +56,28 @@ function avaliarVenda(card, nfs, preferida = null) {
     const fim = r => ({ ...r, outroMes: outroMes(r.usadas, fechado) });
     if (preferida && cand.includes(preferida) && bateValor(preferida.total, valor)) return fim({ estado: "ok", nota: preferida.numero, usadas: [preferida] });
     // 1) uma nota de valor igual (até 1%), a mais perto do fechamento
-    const iguais = cand.filter(n => bateValor(n.total, valor)).sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado)));
-    if (iguais.length) return fim({ estado: "ok", nota: iguais[0].numero, usadas: [iguais[0]] });
-    // 2) pedido faturado em várias notas: soma de 2 a 6 notas = valor do card (até 1%)
-    const livres = cand.slice(0, 14);
+    const venda = cand.filter(n => !n.soComplemento);
+    if (!venda.length) return { estado: "sem_nota", janela: { de: addDias(fechado, -JANELA_DIAS), ate: addDias(fechado, JANELA_DIAS) } };   // só brinde na janela
+    const iguais = venda.filter(n => bateValor(n.total, valor)).sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado)));
+    const exata = iguais.length && Math.abs(iguais[0].total - valor) <= 0.05;
+    if (iguais.length && exata) return fim({ estado: "ok", nota: iguais[0].numero, usadas: [iguais[0]] });
+    // 2) pedido faturado em várias notas: soma de 2 a 6 notas = valor do card (até 1%); precisa de ao menos uma nota de venda (brinde só soma).
+    //    Se já há uma nota sozinha até 1% mas não exata, a soma só ganha se chegar MAIS perto do valor do card (Rosman: 40.120 + 239 = 40.359 exato).
+    const livres = cand.slice().sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado))).slice(0, 14);
     let melhor = null;
     for (let m = 1; m < (1 << livres.length); m++) {
         const sub = livres.filter((_, i) => m & (1 << i));
         if (sub.length < 2 || sub.length > 6) continue;
         const soma = sub.reduce((s, n) => s + n.total, 0);
-        if (!bateValor(soma, valor)) continue;
-        if (!melhor || sub.length < melhor.sub.length) melhor = { sub, soma };
+        if (!bateValor(soma, valor) || sub.every(n => n.soComplemento)) continue;
+        const d = Math.abs(soma - valor);
+        if (!melhor || d < melhor.d - 0.005 || (Math.abs(d - melhor.d) <= 0.005 && sub.length < melhor.sub.length)) melhor = { sub, soma, d };
     }
+    if (iguais.length && (!melhor || melhor.d >= Math.abs(iguais[0].total - valor))) return fim({ estado: "ok", nota: iguais[0].numero, usadas: [iguais[0]] });
     if (melhor) return fim({ estado: "ok_soma", nota: melhor.sub.map(n => n.numero).join(" + "), soma: melhor.soma, usadas: melhor.sub });
     // 3) nenhuma bate: NÃO liga. Pista = a mais parecida (data + valor), só para quem for conferir.
     const pct = n => (valor ? Math.abs(n.total - valor) / valor : 1);
-    const prox = cand.slice().sort((a, b) => (Math.abs(difDias(a.data, fechado)) + pct(a) * 100) - (Math.abs(difDias(b.data, fechado)) + pct(b) * 100))[0];
+    const prox = venda.slice().sort((a, b) => (Math.abs(difDias(a.data, fechado)) + pct(a) * 100) - (Math.abs(difDias(b.data, fechado)) + pct(b) * 100))[0];
     return { estado: "valor_diverge", nota: prox.numero, nid: prox.id, notaData: prox.data, notaTotal: prox.total, diff: prox.total - valor, pct: pct(prox), sugerido: null, usadas: [],
         janela: { de: addDias(fechado, -JANELA_DIAS), ate: addDias(fechado, JANELA_DIAS) } };
 }
@@ -78,7 +90,7 @@ const CUSTO_SEM_NOTA = 60;
 function custoPar(c, n) {
     const valor = Number(c.valor) || 0;
     const fechado = dia(c.fechadoEm) || dia(c.criadoEm) || "0000-00-00";
-    if (!naJanela(n, fechado) || !bateValor(n.total, valor)) return null;   // só par que pode ser ligado (data ±30 dias e valor até 1%)
+    if (n.soComplemento || !naJanela(n, fechado) || !bateValor(n.total, valor)) return null;   // só par que pode ser ligado (data ±30 dias e valor até 1%)
     return Math.abs(difDias(n.data, fechado));
 }
 // -> Map card.id -> nota reservada (ou null). Exata para até 8 cards e 12 notas; acima disso devolve null (cai na regra antiga, card a card).
@@ -138,4 +150,4 @@ function produtoCompativel(maquina, segmento, itens, tabela) {
     return [...tc].some(t => tn.has(t)) || compactar(textoNota).includes(compactar(maquina).slice(0, 6)) ? { ok: true } : { ok: false, familiasCard: [], familiasNota: [...fn] };
 }
 
-module.exports = { ehNotaDeVenda, ehCnpjDoGrupo, distribuirNotas, outroMes, JANELA_DIAS, produtoCompativel, LIMITE_PCT, avaliarVenda, avaliarVendas, ehTeste, TOLERANCIA_PCT, DIAS_ESPERA_SEM_NOTA };
+module.exports = { ehNotaDeVenda, ehBrinde, paraConferir, ehCnpjDoGrupo, distribuirNotas, outroMes, JANELA_DIAS, produtoCompativel, LIMITE_PCT, avaliarVenda, avaliarVendas, ehTeste, TOLERANCIA_PCT, DIAS_ESPERA_SEM_NOTA };

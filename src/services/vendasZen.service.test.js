@@ -116,6 +116,16 @@ describe("checarVendasZen (auditor)", () => {
         expect((await checarVendasZen(ctx([c()], [op("Saída de brinde")])))[0].checagem).toBe("venda_sem_nota_zen");
         for (const o of ["Venda", "Venda não contribuinte", "Remessa venda futura"]) expect(await checarVendasZen(ctx([c()], [op(o)]))).toHaveLength(0);
     });
+    test("Rosman: venda + brinde somam o card (exato); brinde sozinho nunca liga", async () => {
+        const n = (num, total, o) => ({ id: Number(num), numero: num, total, data: dias(10), cab: { operacao_fiscal: o, cliente: { nome: "Rosman" } } });
+        const ctxR = { ...ctx([c({ valor: 40359 })], [n("136648", 40120, "Venda"), n("136712", 239, "Saída de brinde")]) };
+        const V = require("./vendasZen.service");
+        const r = V.avaliarVenda(c({ valor: 40359 }), V.paraConferir([n("136648", 40120, "Venda"), n("136712", 239, "Saída de brinde")]));
+        expect(r).toMatchObject({ estado: "ok_soma", nota: "136648 + 136712" });
+        expect(await checarVendasZen(ctxR)).toHaveLength(0);
+        const so = V.avaliarVenda(c({ valor: 239 }), V.paraConferir([n("136712", 239, "Saída de brinde")]));
+        expect(so.estado).toBe("sem_nota");
+    });
     test("card com o CNPJ da própria empresa (Tekweld) vira achado e não liga nota", async () => {
         const n = { id: 5, numero: "5", total: 55000, data: dias(10), cab: { operacao_fiscal: "Venda", cliente: { nome: "Tekweld Importação E Comercio De Maquinas Industriais Ltda" } } };
         const r = await checarVendasZen(ctx([c({ cnpj: "99888777000166" })], [n]));
