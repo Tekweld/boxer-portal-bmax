@@ -1628,6 +1628,34 @@ describe("pipefyLeads.service — updateLeadPipefy ciente do pipe do card (Taref
         expect(moveCardToPhase).not.toHaveBeenCalled();
         expect(updateCardFieldsEmLote).not.toHaveBeenCalled();
     });
+
+    // Achado real (10/12/2026, lead FERRABRAZ): o robô de 48h do PCI12
+    // (aplicarCaminhoVenda -> updateLeadPipefy) gravava "PCI 12b" cru no
+    // campo PCI do CRM BOXER SOLDAS, que só aceita "PCI 12A"/"PCI 12B"
+    // maiúsculo (picklist fechado) — o Pipefy recusava em silêncio, o card
+    // nunca saía de "PCI 12" de verdade, e o seletor "Como deseja atender
+    // este lead?" continuava aparecendo mesmo com o prazo já expirado.
+    it("traduz perfil-pci pra maiúsculo (PCI 12A/12B) ao gravar num card do CRM BOXER SOLDAS", async () => {
+        const updateCardFieldsEmLote = jest.fn().mockResolvedValue({ success: true });
+        const getCard = jest.fn().mockResolvedValue(cardBase({ id: "9002", pipe: { id: "307242360", name: "CRM BOXER SOLDAS" } }));
+        jest.doMock("./pipefy.service", () => ({ moveCardToPhase: jest.fn(), updateCardFieldsEmLote, getCard }));
+        const { updateLeadPipefy } = require("./pipefyLeads.service");
+
+        await updateLeadPipefy("9002", { data: { custom_fields: { "perfil-pci": "PCI 12b" } } });
+
+        expect(updateCardFieldsEmLote).toHaveBeenCalledWith("9002", [{ campoId: "perfil_pci", valor: "PCI 12B" }]);
+    });
+
+    it("não traduz perfil-pci de um card de outro pipe sem alias (ex.: BMAX)", async () => {
+        const updateCardFieldsEmLote = jest.fn().mockResolvedValue({ success: true });
+        const getCard = jest.fn().mockResolvedValue(cardBase({ id: "9003", pipe: { id: "307397065", name: "BMAX" } }));
+        jest.doMock("./pipefy.service", () => ({ moveCardToPhase: jest.fn(), updateCardFieldsEmLote, getCard }));
+        const { updateLeadPipefy } = require("./pipefyLeads.service");
+
+        await updateLeadPipefy("9003", { data: { custom_fields: { "perfil-pci": "PCI 12b" } } });
+
+        expect(updateCardFieldsEmLote).toHaveBeenCalledWith("9003", [{ campoId: "pci", valor: "PCI 12b" }]);
+    });
 });
 
 describe("pipefyLeads.service — transferência BOX+REV>IND pro CRM BOXER SOLDAS (Tarefa B1, 3º adendo 26/10/2026; destino atualizado na Fase 5)", () => {
