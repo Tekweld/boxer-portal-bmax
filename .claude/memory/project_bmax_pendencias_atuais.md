@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-# Pendências abertas do Portal BMax (limpa em 10/12/2026, noite)
+# Pendências abertas do Portal BMax (limpa em 10/12/2026, noite; atualizada às 23h)
 
 Só entra aqui o que AINDA NÃO foi resolvido. O que já foi feito está em `Documentação/Registro_Mudancas_Portal_BMax_<data>.md` (o mais recente: `..._10-12-2026.md`) e no `DOCUMENTACAO_TECNICA.md`. Ao resolver um item, apagar daqui e registrar no Registro do dia. `project_bmax_pendencias.md` é só histórico de novembro.
 
@@ -22,7 +22,7 @@ Só entra aqui o que AINDA NÃO foi resolvido. O que já foi feito está em `Doc
 
 ## 1b. Revenda inadimplente (WST, 10/12/2026) — decidir e construir
 
-7b. **Bloqueio por inadimplência (WST)** (Política BMax cap. 4). **Desativar em Gestão → Revendas BMax** tira a revenda do Motor e (código de 10/12 noite, ver DOCUMENTACAO_TECNICA "Revenda desativada") **bloqueia pedir/aprovar saque** com o saldo congelado (WST R$ 7.995,75). A WST tem 3 cadastros (1 inativo, 2 ativos no grupo WST): desativar os 2. **Falta decidir/construir:** login da revenda, novos créditos de vendas que fecharem, cards abertos com ela (PCI 12/12A).
+7b. **Bloqueio por inadimplência (WST)** (Política BMax cap. 4). NO AR desde 10/12 noite (9fd2e31 + 8d66563): **Desativar em Gestão → Revendas BMax** tira a revenda do Motor e **bloqueia pedir/aprovar saque** (saldo congelado; WST R$ 7.995,75); ao desativar/ativar loja de grupo, a tela pergunta "só esta loja" ou "o grupo todo". **Conferir:** o André desativar o grupo WST (2 lojas ativas) e a janela aparecer; tentar um saque da WST dá a mensagem de bloqueio. **Falta decidir/construir:** login da revenda, novos créditos de vendas que fecharem, cards abertos com ela (PCI 12/12A).
 
 ## 2. Ação do time no Pipefy (o auditor só aponta)
 
