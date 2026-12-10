@@ -18,6 +18,12 @@ Só entra aqui o que AINDA NÃO foi resolvido. O que já foi feito está em `Doc
 5. **TUBOARTE (1484064375):** CEP 63475000, "Sem revenda", "Sem representante", Máquina "Hardcut 82".
 6. **Regras novas do vínculo card x nota (no ar 10/12 noite):** MACOL de maio (1479801319) passa a ser o avisado (card R$ 9.775,36 x nota 125801 R$ 7.879,28) e o de junho some; Rosman (1479803474) no tema 26 (brinde no card, valor certo R$ 40.120); Viviane (1485028622) no tema 25 (CNPJ da Tekweld); Jjcorp (1479801314) deixa de casar com a nota de brinde; 2 vínculos desfeitos por data (1479793581 e 1479800581, nota a mais de 30 dias do fechamento); ~8 casos no tema 24 (nota de outro mês); fila "N vendas com pendência" e CEP em lote de 25.
 
+7a. **Painel e extrato (no ar 10/12 noite, cab68a2):** conferir logado como representante (card de comissão e contagem de PCI mudam com a revenda escolhida; "Todas" = saldo total do extrato), como funcionário Boxer (card com o saldo das revendas, igual ao admin, sem abrir extrato) e o Extrato de Comissões do admin listando as 39 revendas cadastradas (Ultra Maquinas com R$ 0).
+
+## 1b. Revenda inadimplente (WST, 10/12/2026) — decidir e construir
+
+7b. **Bloqueio por inadimplência** (Política BMax cap. 4: inadimplência zera a nota e tira a revenda do programa). Hoje o único controle é **Gestão → Revendas BMax → Desativar**: tira a revenda do Motor (tela e Agente PCI/auditor não a escolhem mais). Mas NÃO bloqueia: login da revenda, novos créditos de cashback em vendas dela, pedido de saque do saldo (WST tem R$ 7.995,75), nem os cards abertos que já estão com ela (PCI 12/12A). Falta o André decidir o que o bloqueio faz em cada ponto e construir um "bloqueio temporário" reversível.
+
 ## 2. Ação do time no Pipefy (o auditor só aponta)
 
 7. **Classe de preço:** André decide a classe certa dos 6 cards da planilha `Projeto BMax/Classe_de_preco_card_x_nota_ZEN_10-12-2026.xlsx` (Autolife, Biosafe, Jsp Glass, Flavio Alves, Paulo Zortaka, Amilton). O auditor nunca altera classe preenchida.
