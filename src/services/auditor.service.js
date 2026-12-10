@@ -554,14 +554,14 @@ async function checarVendasZen(ctx) {
     const cards = (await ctx.cards()).filter(c => VENDA.has(c.etapaId) && c.valor > 0 && !V.ehTeste(c) && A.pciKey(c.pci) !== "PCI12A");   // PCI12a: a revenda vende, não há nota da Boxer
     if (!cards.length) return [];
     if (!ctx.zen.configurado()) throw new Error("ZEN_EMAIL/ZEN_SENHA não configurados: não dá para conferir as vendas com o ZEN");
-    const nfsPorCnpj = new Map();
+    const nfsPorCnpj = new Map(), grupo = new Set();
     let falhas = 0;
     const cnpjs = [...new Set(cards.filter(c => c.cnpj.length === 14).map(c => c.cnpj))];
     const fila = cnpjs.slice();
     await Promise.all(Array.from({ length: 6 }, async () => {
         while (fila.length) {
             const cnpj = fila.shift();
-            try { nfsPorCnpj.set(cnpj, await ctx.zen.notasDoCnpj(cnpj)); } catch (e) { falhas++; logger.warn({ message: "Auditor: falha ao ler notas do ZEN", error: e.message }); }
+            try { const todas = await ctx.zen.notasDoCnpj(cnpj); if (V.ehCnpjDoGrupo(cnpj, todas)) grupo.add(cnpj); else nfsPorCnpj.set(cnpj, todas.filter(V.ehNotaDeVenda)); } catch (e) { falhas++; logger.warn({ message: "Auditor: falha ao ler notas do ZEN", error: e.message }); }
         }
     }));
     if (cnpjs.length && falhas === cnpjs.length) throw new Error("não foi possível ler nenhuma nota do ZEN");
@@ -586,6 +586,16 @@ async function checarVendasZen(ctx) {
             acao: "Preencher o CNPJ correto no card do Pipefy. Sem ele a venda não se liga à nota nem ao cliente do ZEN.",
         });
     }
+    // Card com o CNPJ da própria empresa (Tekweld/Boxer): não é o cliente; nenhuma nota é ligada.
+    for (const c of cards.filter(x => grupo.has(x.cnpj))) {
+        achados.push({
+            chave: `venda_cnpj_grupo:${c.id}`, grupo: "cards", checagem: "venda_cnpj_grupo", severidade: "alta",
+            titulo: `"${c.nome}" (${brl(c.valor)}, vendido em ${String(c.fechadoEm || "").slice(0, 10)}): o CNPJ do card (${c.cnpj}) é da própria empresa (Tekweld/Boxer), não do cliente${respTxt(c)}`,
+            detalhe: { card: c.id, nome: c.nome, cnpj: c.cnpj, valorCard: c.valor, fechadoEm: String(c.fechadoEm || "").slice(0, 10), responsavel: String(c.responsavel || "").trim() || "(ninguém)", revenda: c.revenda },
+            link: linkCard(c.id),
+            acao: "Trocar pelo CNPJ (ou CPF) do cliente que comprou. Com o CNPJ da empresa, o auditor só acha notas internas (ex.: remessa de demonstração) e não confere a venda.",
+        });
+    }
     for (const c of comNotas) {
         const r = res.get(c.id);
         if (!r) continue;
@@ -606,7 +616,12 @@ async function checarVendasZen(ctx) {
             try {
                 const lerCom = ctx.comentariosCard || (id => require("./pipefy.service").getCardComments(id));
                 const j = require("./justificativaDivergencia.service").acharJustificativa(await lerCom(c.id));
-                if (j) { ctx.avisos.push(`Divergência Pipefy x ZEN justificada em "${c.nome}" (card ${brl(c.valor)}, nota ${brl(r.notaTotal)}): ${j.por} em ${j.em}: "${j.texto.slice(0, 140)}". Não cobrada.`); justificada = true; }
+                if (j && j.complemento != null) {
+                    // venda complementar: só aceita se nota + complemento = valor do card (até 1%)
+                    const soma = r.notaTotal + j.complemento, ok = Math.abs(soma - c.valor) <= Math.max(0.05, c.valor * V.LIMITE_PCT);
+                    if (ok) { ctx.avisos.push(`Venda complementar em "${c.nome}": nota ${r.nota} ${brl(r.notaTotal)} + complemento ${brl(j.complemento)} = card ${brl(c.valor)} (${j.por} em ${j.em}). Não cobrada.`); justificada = true; }
+                    else r.complementoNaoFecha = { complemento: j.complemento, soma, falta: c.valor - soma };
+                } else if (j) { ctx.avisos.push(`Divergência Pipefy x ZEN justificada em "${c.nome}" (card ${brl(c.valor)}, nota ${brl(r.notaTotal)}): ${j.por} em ${j.em}: "${j.texto.slice(0, 140)}". Não cobrada.`); justificada = true; }
             } catch (e) { /* sem ler os comentários: segue como divergência normal */ }
             // (André, 10/12/2026) acima de 1% a nota NÃO é ligada ao card: a mais parecida vai só como pista
             if (!justificada) achados.push({
@@ -614,7 +629,7 @@ async function checarVendasZen(ctx) {
                 titulo: `"${c.nome}" (${brl(c.valor)}, vendido em ${base.fechadoEm}): nenhuma nota do ZEN com o mesmo valor (até 1%) entre ${dataBr(r.janela && r.janela.de)} e ${dataBr(r.janela && r.janela.ate)}. A mais parecida: nota ${r.nota} ${brl(r.notaTotal)} de ${dataBr(r.notaData)} (diferença ${brl(r.diff)}, ${(r.pct * 100).toFixed(1).replace(".", ",")}%)${respTxt(c)}`,
                 detalhe: { ...base, pista: r.nota, notaData: r.notaData, notaTotal: r.notaTotal, diferenca: r.diff, pct: r.pct },
                 link: linkCard(c.id),
-                acao: "Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card. Se a diferença tem motivo real, o André ou gestor deixa o comentário \"Divergência justificada: motivo e valor\" no card e o auditor para de cobrar.",
+                acao: `Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card. Se houve venda complementar, o André, o Julio ou o Bruno comenta \"Divergência justificada: venda complementar de R$ valor\" e o auditor confere se nota + complemento = card. Outro motivo real: \"Divergência justificada: motivo e valor\".${r.complementoNaoFecha ? ` ATENÇÃO: o complemento comentado (${brl(r.complementoNaoFecha.complemento)}) não fecha a conta: nota + complemento = ${brl(r.complementoNaoFecha.soma)}, card ${brl(c.valor)}, diferença ${brl(r.complementoNaoFecha.falta)}.` : ""}`,
             });
         }
         // NOTA DE OUTRO MÊS (André, 10/12/2026): o mês da venda influi no cálculo da comissão; avisa quando a nota ligada é de mês diferente do fechamento
@@ -755,7 +770,7 @@ const CHECAGENS = [
     { id: "pcix_produto", grupo: "cards", cobre: ["pcix_produto"], roda: checarPciXProduto2 },
     { id: "pcix_resumo", grupo: "prazos", cobre: ["pcix_resumo"], roda: checarPciXResumo },
     { id: "cheques_zen", grupo: "dinheiro", cobre: ["cheque_usado_sem_baixa", "cheque_codigo_desconhecido"], roda: checarChequesZen },
-    { id: "vendas_zen", grupo: "cards", cobre: ["venda_sem_nota_zen", "venda_valor_zen", "venda_produto_zen", "venda_sem_cnpj_zen", "venda_mes_zen"], roda: checarVendasZen },
+    { id: "vendas_zen", grupo: "cards", cobre: ["venda_sem_nota_zen", "venda_valor_zen", "venda_produto_zen", "venda_sem_cnpj_zen", "venda_mes_zen", "venda_cnpj_grupo"], roda: checarVendasZen },
     { id: "mudancas_campos", grupo: "cards", cobre: ["mudanca_campos"], roda: checarMudancasCampos },
     { id: "pci12a_sem_resposta", grupo: "prazos", cobre: ["pci12a_sem_resposta"], roda: checarPci12aSemResposta },
     { id: "credito_fora_escopo", grupo: "dinheiro", cobre: ["credito_fora_escopo"], roda: checarCreditoForaEscopo },
@@ -819,6 +834,7 @@ const TEMAS = [
     ["rep_sem_cadastro", "22. Representante \"Outro\" ou nome fora das opções do Pipefy (ajustar no card)"],
     ["classe_x_nota", "23. Classe de preço do card diferente da classe do preço da nota do ZEN (só informa)"],
     ["venda_mes_zen", "24. Nota do ZEN de outro mês que o fechamento do card (influi na comissão)"],
+    ["venda_cnpj_grupo", "25. Card com o CNPJ da própria empresa (Tekweld/Boxer) no lugar do cliente"],
 ];
 const ORDEM_SEV = { alta: 0, media: 1, baixa: 2 };
 const ordemTema = c => { const i = TEMAS.findIndex(t => t[0] === c); return i < 0 ? TEMAS.length : i; };

@@ -20,7 +20,17 @@ function acharJustificativa(comentarios, { lista = autorizados() } = {}) {
     const ok = (comentarios || []).filter(c => c && autorizado(c.author && c.author.name, lista) && ehJustificativa(c.text));
     if (!ok.length) return null;
     const c = ok.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
-    return { por: c.author.name, em: String(c.created_at || "").slice(0, 10), texto: String(c.text || "").trim().slice(0, 300) };
+    return { por: c.author.name, em: String(c.created_at || "").slice(0, 10), texto: String(c.text || "").trim().slice(0, 300), complemento: valorComplementar(c.text) };
+}
+
+// VENDA COMPLEMENTAR (André, 10/12/2026, caso Agavi): "Divergência justificada: venda complementar de R$ 24.500". O auditor CONFERE a conta
+// (nota + complemento = valor do card, até 1%) antes de aceitar. -> número ou null.
+function valorComplementar(texto) {
+    const t = semAcento(texto);
+    const m = /complementar[^0-9]{0,40}?(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/.exec(t);
+    if (!m) return null;
+    const v = Number(m[1].replace(/\./g, "").replace(",", "."));
+    return v > 0 ? v : null;
 }
 
 // MUDANÇA CONFIRMADA (André, 10/12/2026): para o aviso de mudança de PCI/produto/classe, a pessoa autorizada comenta no card "Mudança confirmada" (pode
@@ -34,4 +44,4 @@ function acharConfirmacaoMudanca(comentarios, desde, { lista = autorizados() } =
     return { por: c.author.name, em: String(c.created_at || "").slice(0, 10), texto: String(c.text || "").trim().slice(0, 300) };
 }
 
-module.exports = { acharJustificativa, ehJustificativa, autorizados, acharConfirmacaoMudanca, ehConfirmacaoMudanca };
+module.exports = { valorComplementar, acharJustificativa, ehJustificativa, autorizados, acharConfirmacaoMudanca, ehConfirmacaoMudanca };

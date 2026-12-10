@@ -110,6 +110,30 @@ describe("checarVendasZen (auditor)", () => {
         expect(await checarVendasZen(ctx([c({ fechadoEm: dias(120), criadoEm: dias(130) })], []))).toHaveLength(1);
         expect(await checarVendasZen(ctx([c({ nome: "testePR" }), c({ id: "11", etapaId: "outra" }), c({ id: "12", pci: "PCI 12a" }), c({ id: "14", fechadoEm: dias(1) })], []))).toHaveLength(0);
     });
+    test("Viviane/Jjcorp: remessa de demonstração e brinde não são venda; venda futura e não contribuinte valem", async () => {
+        const op = o => ({ id: 5, numero: "5", total: 10000, data: dias(10), cab: { operacao_fiscal: o, cliente: { nome: "Cliente" } } });
+        expect((await checarVendasZen(ctx([c()], [op("Remessa demonstração")])))[0].checagem).toBe("venda_sem_nota_zen");
+        expect((await checarVendasZen(ctx([c()], [op("Saída de brinde")])))[0].checagem).toBe("venda_sem_nota_zen");
+        for (const o of ["Venda", "Venda não contribuinte", "Remessa venda futura"]) expect(await checarVendasZen(ctx([c()], [op(o)]))).toHaveLength(0);
+    });
+    test("card com o CNPJ da própria empresa (Tekweld) vira achado e não liga nota", async () => {
+        const n = { id: 5, numero: "5", total: 55000, data: dias(10), cab: { operacao_fiscal: "Venda", cliente: { nome: "Tekweld Importação E Comercio De Maquinas Industriais Ltda" } } };
+        const r = await checarVendasZen(ctx([c({ cnpj: "99888777000166" })], [n]));
+        expect(r).toHaveLength(1);
+        expect(r[0]).toMatchObject({ checagem: "venda_cnpj_grupo", severidade: "alta" });
+        expect((await checarVendasZen(ctx([c({ cnpj: "13881630000164" })], [])))[0].checagem).toBe("venda_cnpj_grupo");
+    });
+    test("Agavi: venda complementar comentada só é aceita se nota + complemento = card", async () => {
+        const nota = [{ id: 5, numero: "135921", total: 28000, data: dias(10) }];
+        const com = t => async () => [{ text: t, created_at: "2026-12-10T12:00:00Z", author: { name: "André Coelho" } }];
+        const certo = { ...ctx([c({ valor: 52500 })], nota), comentariosCard: com("Divergência justificada: venda complementar de R$ 24.500") };
+        expect(await checarVendasZen(certo)).toHaveLength(0);
+        expect(certo.avisos.join(" ")).toMatch(/Venda complementar/);
+        const errado = { ...ctx([c({ valor: 52500 })], nota), comentariosCard: com("Divergência justificada: venda complementar de R$ 20.000,00") };
+        const r = await checarVendasZen(errado);
+        expect(r[0].checagem).toBe("venda_valor_zen");
+        expect(r[0].acao).toMatch(/não fecha a conta/);
+    });
     test("sem credenciais do ZEN a checagem falha (não finge que está tudo certo)", async () => {
         await expect(checarVendasZen(ctx([c()], [], false))).rejects.toThrow(/ZEN/);
     });

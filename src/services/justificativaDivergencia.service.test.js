@@ -19,3 +19,10 @@ describe("justificativa de divergência Pipefy x ZEN", () => {
     });
     test("comentário comum do autorizado não é justificativa", () => { expect(J.acharJustificativa([com("André Coelho", "Cliente confirmou o pedido")])).toBeNull(); });
 });
+
+test("valor da venda complementar no comentário", () => {
+    expect(J.valorComplementar("Divergência justificada: venda complementar de R$ 24.500")).toBe(24500);
+    expect(J.valorComplementar("divergencia justificada - venda complementar R$24.500,50")).toBe(24500.5);
+    expect(J.valorComplementar("Divergência justificada: complementar de 3000")).toBe(3000);
+    expect(J.valorComplementar("Divergência justificada: negociação extra")).toBeNull();
+});

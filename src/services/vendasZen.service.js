@@ -18,6 +18,13 @@ const dia = s => String(s || "").slice(0, 10);
 const addDias = (d, n) => new Date(new Date(d).getTime() + n * 86400000).toISOString().slice(0, 10);
 const difDias = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);
 
+// SÓ NOTA DE VENDA (André, 10/12/2026, casos Viviane e Jjcorp): remessa de demonstração, saída de brinde etc. não são venda e não podem ser
+// ligadas a card. Vale "Venda..." (inclui "Venda não contribuinte") e "Remessa venda futura" (entrega de venda faturada antes). Sem a operação: aceita.
+const ehNotaDeVenda = n => { const op = String((n && n.cab && n.cab.operacao_fiscal) || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); return !op || /^venda/.test(op) || /venda\s+futura/.test(op); };
+// CNPJ DA PRÓPRIA EMPRESA no card (caso Viviane: card com o CNPJ da Tekweld, ligado a uma remessa de demonstração em nome da Tekweld).
+const CNPJ_GRUPO = new Set(["13881630000164"]);   // Tekweld Importação e Comércio de Máquinas Industriais
+const ehCnpjDoGrupo = (cnpj, nfs) => CNPJ_GRUPO.has(so(cnpj)) || (nfs || []).some(n => /tekweld|boxer\s+soldas/i.test(String((n.cab && n.cab.cliente && n.cab.cliente.nome) || "")));
+
 // Card de teste não entra em nada.
 const ehTeste = c => /teste/i.test(c && c.nome || "");
 
@@ -131,4 +138,4 @@ function produtoCompativel(maquina, segmento, itens, tabela) {
     return [...tc].some(t => tn.has(t)) || compactar(textoNota).includes(compactar(maquina).slice(0, 6)) ? { ok: true } : { ok: false, familiasCard: [], familiasNota: [...fn] };
 }
 
-module.exports = { distribuirNotas, outroMes, JANELA_DIAS, produtoCompativel, LIMITE_PCT, avaliarVenda, avaliarVendas, ehTeste, TOLERANCIA_PCT, DIAS_ESPERA_SEM_NOTA };
+module.exports = { ehNotaDeVenda, ehCnpjDoGrupo, distribuirNotas, outroMes, JANELA_DIAS, produtoCompativel, LIMITE_PCT, avaliarVenda, avaliarVendas, ehTeste, TOLERANCIA_PCT, DIAS_ESPERA_SEM_NOTA };
