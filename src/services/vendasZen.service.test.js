@@ -40,6 +40,18 @@ describe("avaliarVendas", () => {
         expect(r.get("a").estado).toBe("ok");
         expect(r.get("b").estado).toBe("sem_nota");
     });
+    test("MACOL: dois cards do mesmo cliente ficam com a nota do próprio mês, mesmo que o valor de um bata com a nota do outro", () => {
+        const cards = [card({ id: "maio", valor: 9775.36, criadoEm: "2026-05-01", fechadoEm: "2026-05-22" }), card({ id: "junho", valor: 9775, criadoEm: "2026-05-01", fechadoEm: "2026-06-22" })];
+        const r = avaliarVendas(cards, new Map([["11222333000181", [nf("125801", 7879.28, "2026-05-13"), nf("130347", 9775.36, "2026-06-12")]]]));
+        expect(r.get("junho")).toMatchObject({ estado: "ok", nota: "130347" });
+        expect(r.get("maio")).toMatchObject({ estado: "valor_diverge", nota: "125801" });
+    });
+    test("datas parecidas: o valor decide o par", () => {
+        const cards = [card({ id: "a", valor: 1000, fechadoEm: "2026-11-01" }), card({ id: "b", valor: 2000, fechadoEm: "2026-11-05" })];
+        const r = avaliarVendas(cards, new Map([["11222333000181", [nf("X", 2000, "2026-11-03"), nf("Y", 1000, "2026-11-04")]]]));
+        expect(r.get("a")).toMatchObject({ estado: "ok", nota: "Y" });
+        expect(r.get("b")).toMatchObject({ estado: "ok", nota: "X" });
+    });
 });
 
 test("card de teste é ignorado", () => {
