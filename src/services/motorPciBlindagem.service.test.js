@@ -65,3 +65,23 @@ describe("plano do lead blindado (v2: Perdidos + Sem PCI + André)", () => {
         delete process.env.AGENTE_PCI_ETIQUETA_BLINDADO_ID;
     });
 });
+
+describe("Revenda inativa não blinda (WST inadimplente, 10/12/2026)", () => {
+    const { decidirBlindagem } = require("./motorPciBlindagem.service");
+    const hoje = new Date("2026-12-10T12:00:00Z");
+    const card = { id: "1", fase: "Em negociação", etiquetas: ["RD: BMAX"], criadoEm: "2026-12-01T00:00:00Z", atualizadoEm: "2026-12-05T00:00:00Z", revenda: "WST" };
+    test("card aberto de revenda inativa: não blinda e avisa", () => {
+        const r = decidirBlindagem({ outros: [card], hoje, inativas: new Set(["wst"]) });
+        expect(r.blindado).toBe(false);
+        expect(r.avisoInativa).toMatch(/WST/);
+    });
+    test("revenda ativa continua blindando; sem lista (falha de leitura) também", () => {
+        expect(decidirBlindagem({ outros: [card], hoje, inativas: new Set(["outra"]) }).blindado).toBe(true);
+        expect(decidirBlindagem({ outros: [card], hoje, inativas: null }).blindado).toBe(true);
+    });
+    test("inativa ignorada, mas outro vínculo ativo ainda blinda", () => {
+        const outro = { ...card, id: "2", revenda: "Aldesoldas" };
+        const r = decidirBlindagem({ outros: [card, outro], hoje, inativas: new Set(["wst"]) });
+        expect(r.blindado).toBe(true); expect(r.revenda).toBe("Aldesoldas"); expect(r.avisoInativa).toMatch(/WST/);
+    });
+});

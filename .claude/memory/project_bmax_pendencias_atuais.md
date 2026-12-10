@@ -22,7 +22,7 @@ Só entra aqui o que AINDA NÃO foi resolvido. O que já foi feito está em `Doc
 
 ## 1b. Revenda inadimplente (WST, 10/12/2026) — decidir e construir
 
-7b. **Bloqueio por inadimplência (WST)** (Política BMax cap. 4). NO AR desde 10/12 noite (9fd2e31 + 8d66563): **Desativar em Gestão → Revendas BMax** tira a revenda do Motor e **bloqueia pedir/aprovar saque** (saldo congelado; WST R$ 7.995,75); ao desativar/ativar loja de grupo, a tela pergunta "só esta loja" ou "o grupo todo". **Conferir:** o André desativar o grupo WST (2 lojas ativas) e a janela aparecer; tentar um saque da WST dá a mensagem de bloqueio. **Falta decidir/construir:** login da revenda, novos créditos de vendas que fecharem, cards abertos com ela (PCI 12/12A).
+7b. **Bloqueio por inadimplência (WST)** (Política BMax cap. 4). NO AR desde 10/12 noite (9fd2e31 + 8d66563): **Desativar em Gestão → Revendas BMax** tira a revenda do Motor e **bloqueia pedir/aprovar saque** (saldo congelado; WST R$ 7.995,75); ao desativar/ativar loja de grupo, a tela pergunta "só esta loja" ou "o grupo todo". **Conferir:** o André desativar o grupo WST (2 lojas ativas) e a janela aparecer; tentar um saque da WST dá a mensagem de bloqueio. Blindagem por CNPJ ignora revenda inativa (10/12, Agente PCI/auditor: o lead volta a ser lead normal, com aviso no comentário). Em 10/12 não havia card aberto "RD: BMAX" com revenda inativa. **Falta decidir/construir:** login da revenda, novos créditos de vendas que fecharem, cards abertos com ela (PCI 12/12A); a tela do Motor (bmax-motor, "Consulta de Lead") ainda não ignora revenda inativa na blindagem.
 
 ## 2. Ação do time no Pipefy (o auditor só aponta)
 

@@ -210,7 +210,7 @@ async function analisarCard(cardJson, ctx, { negociacaoPapel = null, negociacaoR
     }
     if (cepRes && cepRes.status === "diverge" && r.estado === "definido") { r.estado = "duvida"; r.pci = null; r.codigo = null; r.faltando = [...new Set([...(r.faltando || []), `CEP do card (${cepRes.cepApi.cidade}/${cepRes.cepApi.uf}) não bate com a cidade do CNPJ (${cepRes.cidadeCnpj}): confirmar o CEP do lead`])]; }
     if (!c.cnpj || c.cnpj.length !== 14) { r.estado = "duvida"; r.pci = null; r.codigo = null; r.faltando = [...new Set([...(r.faltando || []), "CNPJ válido no card"])]; }
-    return { avisoUnidade: blindagem && blindagem.avisoUnidade || null, card: c, cep: cepRes, produto: prod, valor, valorFonte, origem: orig, geo: { cep: geo.cep, cidade: geo.cidade, uf: geo.uf, ibge: geo.ibge, ddd: geo.ddd, precisao: geo.precisao, fonteCnpj: geo.fonteCnpj }, responsavel: M.responsavelDoCard({ codigo: r.codigo, area }), tecnicoAplicacao: area ? area.tecnicoAplicacao : null, resultado: r };
+    return { avisoUnidade: blindagem && [blindagem.avisoUnidade, blindagem.avisoInativa].filter(Boolean).join("; ") || null, card: c, cep: cepRes, produto: prod, valor, valorFonte, origem: orig, geo: { cep: geo.cep, cidade: geo.cidade, uf: geo.uf, ibge: geo.ibge, ddd: geo.ddd, precisao: geo.precisao, fonteCnpj: geo.fonteCnpj }, responsavel: M.responsavelDoCard({ codigo: r.codigo, area }), tecnicoAplicacao: area ? area.tecnicoAplicacao : null, resultado: r };
 }
 
 module.exports = { consultarCep, resolverCep, precosFinais, areaDoMunicipio, carregarContexto, consultarCnpj, coordenadasDoCep, localizar, vendedorPorDdd, lerCard, origemDoCard, analisarCard };
