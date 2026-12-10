@@ -23,6 +23,7 @@ const TOLERANCIA_SALDO = 0.01;
 
 const brl = x => "R$ " + Number(x).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const hojeBRT = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+const dataBr = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); return m ? `${m[3]}/${m[2]}/${m[1]}` : "?"; };
 const linkCard = id => (/^\d+$/.test(String(id)) ? `https://app.pipefy.com/open-cards/${id}` : null);
 const VENDA = new Set([C.RD_STAGE_VENDIDO, C.RD_STAGE_VENDA_EFETIVADA, C.RD_STAGE_ENTREGA_TECNICA]);
 
@@ -593,7 +594,7 @@ async function checarVendasZen(ctx) {
             if ((new Date(hoje) - new Date(String(c.fechadoEm).slice(0, 10))) / 86400000 < V.DIAS_ESPERA_SEM_NOTA) continue;
             achados.push({
                 chave: `venda_sem_nota_zen:${c.id}`, grupo: "cards", checagem: "venda_sem_nota_zen", severidade: "media",
-                titulo: `"${c.nome}" (${brl(c.valor)}, vendido em ${base.fechadoEm}): nenhuma nota do CNPJ no ZEN na janela da venda${respTxt(c)}`,
+                titulo: `"${c.nome}" (${brl(c.valor)}, vendido em ${base.fechadoEm}): nenhuma nota do CNPJ no ZEN entre ${dataBr(r.janela && r.janela.de)} e ${dataBr(r.janela && r.janela.ate)} (30 dias antes/depois do fechamento)${respTxt(c)}`,
                 detalhe: base, link: linkCard(c.id),
                 acao: "Conferir se a nota foi emitida (talvez com outro CNPJ) ou se o card está vendido sem venda real. O auditor não altera nada.",
             });
@@ -607,17 +608,24 @@ async function checarVendasZen(ctx) {
                 const j = require("./justificativaDivergencia.service").acharJustificativa(await lerCom(c.id));
                 if (j) { ctx.avisos.push(`Divergência Pipefy x ZEN justificada em "${c.nome}" (card ${brl(c.valor)}, nota ${brl(r.notaTotal)}): ${j.por} em ${j.em}: "${j.texto.slice(0, 140)}". Não cobrada.`); justificada = true; }
             } catch (e) { /* sem ler os comentários: segue como divergência normal */ }
-            const sug = r.sugerido != null;
+            // (André, 10/12/2026) acima de 1% a nota NÃO é ligada ao card: a mais parecida vai só como pista
             if (!justificada) achados.push({
                 chave: `venda_valor_zen:${c.id}`, grupo: "cards", checagem: "venda_valor_zen", severidade: "media",
-                titulo: `"${c.nome}": card ${brl(c.valor)}, nota ${r.nota} ${brl(r.notaTotal)} (${r.notaData}), diferença ${brl(r.diff)} (${(r.pct * 100).toFixed(1).replace(".", ",")}%)${respTxt(c)}`,
-                detalhe: { ...base, nota: r.nota, notaData: r.notaData, notaTotal: r.notaTotal, diferenca: r.diff, pct: r.pct, valorSugerido: r.sugerido },
+                titulo: `"${c.nome}" (${brl(c.valor)}, vendido em ${base.fechadoEm}): nenhuma nota do ZEN com o mesmo valor (até 1%) entre ${dataBr(r.janela && r.janela.de)} e ${dataBr(r.janela && r.janela.ate)}. A mais parecida: nota ${r.nota} ${brl(r.notaTotal)} de ${dataBr(r.notaData)} (diferença ${brl(r.diff)}, ${(r.pct * 100).toFixed(1).replace(".", ",")}%)${respTxt(c)}`,
+                detalhe: { ...base, pista: r.nota, notaData: r.notaData, notaTotal: r.notaTotal, diferenca: r.diff, pct: r.pct },
                 link: linkCard(c.id),
-                acao: sug ? `Diferença entre 1% e 4%: ajustar o valor do card para ${brl(r.sugerido)} (total da nota), se a nota for dessa venda.`
-                          : "Diferença acima de 4%: pode ser faturamento parcial, produto diferente ou valor errado no card. Conferir antes de ajustar. Se a diferença tem motivo real (ex.: negociação extra com o proprietário), o André ou gestor deixa o comentário \"Divergência justificada: motivo e valor\" no card e o auditor para de cobrar.",
+                acao: "Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card. Se a diferença tem motivo real, o André ou gestor deixa o comentário \"Divergência justificada: motivo e valor\" no card e o auditor para de cobrar.",
             });
         }
-        // produto: só nas vendas com nota achada (valor igual, soma ou a mais próxima)
+        // NOTA DE OUTRO MÊS (André, 10/12/2026): o mês da venda influi no cálculo da comissão; avisa quando a nota ligada é de mês diferente do fechamento
+        if (r.outroMes) achados.push({
+            chave: `venda_mes_zen:${c.id}`, grupo: "cards", checagem: "venda_mes_zen", severidade: "media",
+            titulo: `"${c.nome}" (${brl(c.valor)}): card fechado em ${r.outroMes.mesCard}, mas a nota ${r.nota} é de ${r.outroMes.mesNota}${respTxt(c)}`,
+            detalhe: { ...base, nota: r.nota, mesCard: r.outroMes.mesCard, mesNota: r.outroMes.mesNota },
+            link: linkCard(c.id),
+            acao: "O mês influi no cálculo da comissão: conferir qual é a data certa da venda e, se for o caso, corrigir a data de fechamento do card.",
+        });
+        // produto: só nas vendas com nota ligada (valor igual ou soma)
         const usadas = r.usadas || [];
         if (!usadas.length) continue;
         try {
@@ -747,7 +755,7 @@ const CHECAGENS = [
     { id: "pcix_produto", grupo: "cards", cobre: ["pcix_produto"], roda: checarPciXProduto2 },
     { id: "pcix_resumo", grupo: "prazos", cobre: ["pcix_resumo"], roda: checarPciXResumo },
     { id: "cheques_zen", grupo: "dinheiro", cobre: ["cheque_usado_sem_baixa", "cheque_codigo_desconhecido"], roda: checarChequesZen },
-    { id: "vendas_zen", grupo: "cards", cobre: ["venda_sem_nota_zen", "venda_valor_zen", "venda_produto_zen", "venda_sem_cnpj_zen"], roda: checarVendasZen },
+    { id: "vendas_zen", grupo: "cards", cobre: ["venda_sem_nota_zen", "venda_valor_zen", "venda_produto_zen", "venda_sem_cnpj_zen", "venda_mes_zen"], roda: checarVendasZen },
     { id: "mudancas_campos", grupo: "cards", cobre: ["mudanca_campos"], roda: checarMudancasCampos },
     { id: "pci12a_sem_resposta", grupo: "prazos", cobre: ["pci12a_sem_resposta"], roda: checarPci12aSemResposta },
     { id: "credito_fora_escopo", grupo: "dinheiro", cobre: ["credito_fora_escopo"], roda: checarCreditoForaEscopo },
@@ -800,7 +808,7 @@ const TEMAS = [
     ["pcix_resumo", "11. PCI X por revenda (resumo diário)"],
     ["pci12a_sem_resposta", "12. Cobrança: PCI12a sem resposta da revenda"],
     ["venda_sem_nota_zen", "13. Venda do CRM sem nota no ZEN"],
-    ["venda_valor_zen", "14. Valor do card diferente da nota do ZEN (acima de 1%)"],
+    ["venda_valor_zen", "14. Nenhuma nota do ZEN com o valor do card (até 1%) a 30 dias do fechamento"],
     ["venda_produto_zen", "15. Produto do card diferente da nota do ZEN"],
     ["venda_sem_cnpj_zen", "16. Venda sem CNPJ válido no card"],
     ["correcao_duvida", "19. Dúvida do auditor: etiqueta ou responsável que ele não corrigiu"],
@@ -810,6 +818,7 @@ const TEMAS = [
     ["cnpj_proprio", "21. Card com o CNPJ da própria empresa (Tekweld/Boxer): teste ou cadastro errado"],
     ["rep_sem_cadastro", "22. Representante \"Outro\" ou nome fora das opções do Pipefy (ajustar no card)"],
     ["classe_x_nota", "23. Classe de preço do card diferente da classe do preço da nota do ZEN (só informa)"],
+    ["venda_mes_zen", "24. Nota do ZEN de outro mês que o fechamento do card (influi na comissão)"],
 ];
 const ORDEM_SEV = { alta: 0, media: 1, baixa: 2 };
 const ordemTema = c => { const i = TEMAS.findIndex(t => t[0] === c); return i < 0 ? TEMAS.length : i; };

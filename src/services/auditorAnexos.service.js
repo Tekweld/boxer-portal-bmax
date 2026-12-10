@@ -4,8 +4,8 @@
 // A lista 1 vem da tabela de achados (bmax_auditoria_achados, resolvido_em IS NULL), não da rodada: assim ela está completa mesmo numa rodada que não rodou a conferência com o ZEN.
 // Planilha sem nenhum caso sai com a linha "Nenhum caso em aberto", para o André ver que está zerado e não achar que o anexo faltou.
 
-const CHECAGENS_NF = ["venda_valor_zen", "venda_produto_zen", "venda_sem_nota_zen", "venda_sem_cnpj_zen"];
-const TIPO_NF = { venda_valor_zen: "Valor diferente", venda_produto_zen: "Produto diferente", venda_sem_nota_zen: "Sem nota no ZEN", venda_sem_cnpj_zen: "Sem CNPJ válido no card" };
+const CHECAGENS_NF = ["venda_valor_zen", "venda_produto_zen", "venda_sem_nota_zen", "venda_sem_cnpj_zen", "venda_mes_zen"];
+const TIPO_NF = { venda_valor_zen: "Valor diferente", venda_mes_zen: "Nota de outro mês", venda_produto_zen: "Produto diferente", venda_sem_nota_zen: "Sem nota no ZEN", venda_sem_cnpj_zen: "Sem CNPJ válido no card" };
 const ORDEM_NF = Object.fromEntries(CHECAGENS_NF.map((c, i) => [c, i]));
 
 const brl = n => (n == null || n === "" || isNaN(Number(n)) ? "" : Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
@@ -25,7 +25,7 @@ function linhasNf(rows, { agora = new Date() } = {}) {
         const d = typeof a.detalhe === "string" ? JSON.parse(a.detalhe) : (a.detalhe || {});
         return {
             tipo: TIPO_NF[a.checagem] || a.checagem, ordem: ORDEM_NF[a.checagem] ?? 9, cliente: d.nome || "", cnpj: d.cnpj || "", valorCard: d.valorCard ?? null, fechadoEm: d.fechadoEm || "",
-            nota: d.nota || "", notaData: d.notaData || "", valorNota: d.notaTotal ?? null, diferenca: d.diferenca ?? null, pct: d.pct != null ? Number((d.pct * 100).toFixed(1)) : null,
+            nota: d.nota || d.pista || "", notaData: d.notaData || "", valorNota: d.notaTotal ?? null, diferenca: d.diferenca ?? null, pct: d.pct != null ? Number((d.pct * 100).toFixed(1)) : null,
             produtoCard: d.maquinaCard || "", produtoNota: Array.isArray(d.itens) ? d.itens.filter(Boolean).slice(0, 4).join("; ") : "", revenda: d.revenda || "", responsavel: d.responsavel || "",
             dias: diasDesde(a.primeira_vez, agora), acao: a.acao_sugerida || "", link: a.link || "",
         };

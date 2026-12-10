@@ -17,15 +17,23 @@ describe("avaliarVenda", () => {
         expect(avaliarVenda(card(), [nf("1", 10090)]).estado).toBe("ok");
         expect(avaliarVenda(card(), [nf("1", 9910)]).estado).toBe("ok");
     });
-    test("acima de 1% e até 4% é erro e traz valor sugerido", () => {
-        const r = avaliarVenda(card(), [nf("1", 10300)]);
-        expect(r.estado).toBe("valor_diverge");
-        expect(r.sugerido).toBe(10300);
+    test("acima de 1% NÃO liga a nota: só pista (regra de 10/12/2026)", () => {
+        for (const v of [10300, 6000]) {
+            const r = avaliarVenda(card(), [nf("1", v)]);
+            expect(r.estado).toBe("valor_diverge");
+            expect(r.usadas).toEqual([]);
+            expect(r.nota).toBe("1");
+        }
     });
-    test("acima de 4% não sugere ajuste", () => {
-        const r = avaliarVenda(card(), [nf("1", 6000)]);
-        expect(r.estado).toBe("valor_diverge");
-        expect(r.sugerido).toBeNull();
+    test("data: só notas até 30 dias antes ou depois do fechamento", () => {
+        expect(avaliarVenda(card(), [nf("1", 10000, "2026-12-10")]).estado).toBe("ok");
+        expect(avaliarVenda(card(), [nf("1", 10000, "2026-12-11")]).estado).toBe("sem_nota");
+        expect(avaliarVenda(card(), [nf("1", 10000, "2026-10-11")]).estado).toBe("ok");
+        expect(avaliarVenda(card(), [nf("1", 10000, "2026-10-10")]).estado).toBe("sem_nota");
+    });
+    test("nota de outro mês que o fechamento: avisa", () => {
+        expect(avaliarVenda(card(), [nf("1", 10000, "2026-12-02")]).outroMes).toEqual({ mesCard: "11/2026", mesNota: "12/2026" });
+        expect(avaliarVenda(card(), [nf("1", 10000, "2026-11-28")]).outroMes).toBeNull();
     });
     test("sem nota na janela", () => {
         expect(avaliarVenda(card(), []).estado).toBe("sem_nota");
@@ -86,9 +94,9 @@ describe("checarVendasZen (auditor)", () => {
         expect((await checarVendasZen(ctx([c()], [])))[0].checagem).toBe("venda_sem_nota_zen");
         const sug = await checarVendasZen(ctx([c()], [{ id: 5, numero: "5", total: 10200, data: dias(10) }]));
         expect(sug[0]).toMatchObject({ checagem: "venda_valor_zen", severidade: "media" });
-        expect(sug[0].detalhe.valorSugerido).toBe(10200);
+        expect(sug[0].detalhe.pista).toBe("5");   // acima de 1%: só pista, sem vínculo
         const grande = await checarVendasZen(ctx([c()], [{ id: 5, numero: "5", total: 5000, data: dias(10) }]));
-        expect(grande[0].detalhe.valorSugerido).toBeNull();
+        expect(grande[0].titulo).toMatch(/nenhuma nota do ZEN com o mesmo valor/);
     });
     test("diferença de até 1% e produto compatível não geram achado", async () => {
         expect(await checarVendasZen(ctx([c()], [{ id: 5, numero: "5", total: 10050, data: dias(10) }]))).toHaveLength(0);

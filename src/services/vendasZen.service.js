@@ -3,10 +3,15 @@
 // total da NF, sem frete, só impostos). Divergência de até 4% vira "valor sugerido" (candidata ao ajuste automático da Fase B); acima disso
 // é alerta. A conferência de produto fica para uma próxima fase.
 
-const TOLERANCIA_PCT = 0.04;        // até 4% (e acima de 1%): o alerta traz o valor sugerido
-const LIMITE_PCT = 0.01;            // André 27/11/2026: diferença de valor maior que 1% já é erro; até 1% é aceita
+// REGRA OBRIGATÓRIA DO VÍNCULO CARD x NOTA (André, 10/12/2026, depois do caso MACOL): a nota só é ligada ao card se bater nos TRÊS critérios:
+//   1) mesmo CNPJ; 2) data aproximada: emitida até 30 dias antes ou depois da data de fechamento do card; 3) valor igual, com margem de até 1%
+//      (também vale a soma de 2 a 6 notas). Acima de 1% NÃO liga: o aviso mostra a nota mais parecida só como pista.
+// E avisa quando a nota ligada é de OUTRO MÊS que o fechamento do card (o mês influi no cálculo da comissão).
+const LIMITE_PCT = 0.01;            // diferença de valor aceita
+const TOLERANCIA_PCT = LIMITE_PCT;  // (compatibilidade) não existe mais faixa de "valor sugerido" entre 1% e 4%
 const DIAS_ESPERA_SEM_NOTA = 3;     // a nota pode sair alguns dias depois do card concluir: só alerta "sem nota" depois disso
-const JANELA_ANTES = 60, JANELA_DEPOIS = 90;
+const JANELA_DIAS = 30;
+// Medição de 10/12/2026 nos 108 vínculos certos: mediana 0 dia, 90% entre −14 e +4 dias, só 2 fora de ±30 (um com data de fechamento errada no card).
 
 const so = s => String(s || "").replace(/\D/g, "");
 const dia = s => String(s || "").slice(0, 10);
@@ -16,48 +21,58 @@ const difDias = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);
 // Card de teste não entra em nada.
 const ehTeste = c => /teste/i.test(c && c.nome || "");
 
-// Avalia UM card contra as notas do CNPJ dele. card: { valor, criadoEm, fechadoEm }; nfs: [{ numero, data, total }] (sem canceladas).
-// Devolve { estado: "ok"|"ok_soma"|"valor_diverge"|"sem_nota", nota, soma, diff, pct, sugerido, usadas }.
+const mes = d => String(d || "").slice(0, 7);
+const mesBr = d => { const m = mes(d); return m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : "?"; };
+const naJanela = (n, fechado) => Math.abs(difDias(n.data, fechado)) <= JANELA_DIAS;
+const bateValor = (total, valor) => Math.abs(total - valor) <= Math.max(0.05, valor * LIMITE_PCT);
+// nota(s) ligada(s) de outro mês que o fechamento do card -> { mesCard, mesNota } ou null
+function outroMes(usadas, fechado) {
+    const meses = [...new Set((usadas || []).map(n => mes(n.data)))].filter(m => m && m !== mes(fechado));
+    return meses.length ? { mesCard: mesBr(fechado), mesNota: meses.map(m => mesBr(m + "-01")).join(", ") } : null;
+}
+
+// Avalia UM card contra as notas do CNPJ dele. card: { valor, fechadoEm, criadoEm }; nfs: [{ numero, data, total }] (sem canceladas).
 // preferida (opcional): a nota que a distribuição por CNPJ (avaliarVendas) reservou para este card; ela vale antes das outras.
+// -> { estado: "ok"|"ok_soma"|"valor_diverge"|"sem_nota", nota, usadas, outroMes, ... }. "valor_diverge" = há nota do CNPJ na janela de data, mas
+// nenhuma (nem soma) com valor até 1%: NÃO liga (usadas vazio); pista = a mais parecida em data e valor.
 function avaliarVenda(card, nfs, preferida = null) {
     const valor = Number(card.valor) || 0;
-    const criado = dia(card.criadoEm) || "0000-00-00", fechado = dia(card.fechadoEm) || criado;
-    const cand = nfs.filter(n => n.data >= addDias(criado, -JANELA_ANTES) && n.data <= addDias(fechado, JANELA_DEPOIS));
-    if (!cand.length) return { estado: "sem_nota" };
-    const tol = Math.max(0.05, valor * LIMITE_PCT);
-    if (preferida && cand.includes(preferida) && Math.abs(preferida.total - valor) <= tol) return { estado: "ok", nota: preferida.numero, usadas: [preferida] };
-    // 1) uma nota de valor igual (até 1% de diferença) (a mais perto do fechamento)
-    const iguais = cand.filter(n => Math.abs(n.total - valor) <= tol).sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado)));
-    if (iguais.length) return { estado: "ok", nota: iguais[0].numero, usadas: [iguais[0]] };
-    // 2) pedido faturado em várias notas: soma de 2 a 6 notas com o valor do card
+    const fechado = dia(card.fechadoEm) || dia(card.criadoEm) || "0000-00-00";
+    const cand = nfs.filter(n => naJanela(n, fechado));
+    if (!cand.length) return { estado: "sem_nota", janela: { de: addDias(fechado, -JANELA_DIAS), ate: addDias(fechado, JANELA_DIAS) } };
+    const fim = r => ({ ...r, outroMes: outroMes(r.usadas, fechado) });
+    if (preferida && cand.includes(preferida) && bateValor(preferida.total, valor)) return fim({ estado: "ok", nota: preferida.numero, usadas: [preferida] });
+    // 1) uma nota de valor igual (até 1%), a mais perto do fechamento
+    const iguais = cand.filter(n => bateValor(n.total, valor)).sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado)));
+    if (iguais.length) return fim({ estado: "ok", nota: iguais[0].numero, usadas: [iguais[0]] });
+    // 2) pedido faturado em várias notas: soma de 2 a 6 notas = valor do card (até 1%)
     const livres = cand.slice(0, 14);
     let melhor = null;
     for (let m = 1; m < (1 << livres.length); m++) {
         const sub = livres.filter((_, i) => m & (1 << i));
         if (sub.length < 2 || sub.length > 6) continue;
         const soma = sub.reduce((s, n) => s + n.total, 0);
-        if (Math.abs(soma - valor) > tol) continue;
+        if (!bateValor(soma, valor)) continue;
         if (!melhor || sub.length < melhor.sub.length) melhor = { sub, soma };
     }
-    if (melhor) return { estado: "ok_soma", nota: melhor.sub.map(n => n.numero).join(" + "), soma: melhor.soma, usadas: melhor.sub };
-    // 3) a nota reservada para o card pela data (vários cards do mesmo CNPJ) ou, sem ela, a mais próxima do valor do card
-    const prox = preferida && cand.includes(preferida) ? preferida : cand.slice().sort((a, b) => Math.abs(a.total - valor) - Math.abs(b.total - valor))[0];
-    const diff = prox.total - valor, pct = valor ? Math.abs(diff) / valor : 1;
-    return { estado: "valor_diverge", nota: prox.numero, nid: prox.id, notaData: prox.data, notaTotal: prox.total, diff, pct, sugerido: pct <= TOLERANCIA_PCT ? prox.total : null, usadas: [prox] };
+    if (melhor) return fim({ estado: "ok_soma", nota: melhor.sub.map(n => n.numero).join(" + "), soma: melhor.soma, usadas: melhor.sub });
+    // 3) nenhuma bate: NÃO liga. Pista = a mais parecida (data + valor), só para quem for conferir.
+    const pct = n => (valor ? Math.abs(n.total - valor) / valor : 1);
+    const prox = cand.slice().sort((a, b) => (Math.abs(difDias(a.data, fechado)) + pct(a) * 100) - (Math.abs(difDias(b.data, fechado)) + pct(b) * 100))[0];
+    return { estado: "valor_diverge", nota: prox.numero, nid: prox.id, notaData: prox.data, notaTotal: prox.total, diff: prox.total - valor, pct: pct(prox), sugerido: null, usadas: [],
+        janela: { de: addDias(fechado, -JANELA_DIAS), ate: addDias(fechado, JANELA_DIAS) } };
 }
 
 // DISTRIBUIÇÃO DAS NOTAS ENTRE CARDS DO MESMO CNPJ (André, 10/12/2026, caso MACOL): antes cada card escolhia por VALOR, em ordem de fechamento, e o
 // card de maio (R$ 9.775,36) pegou a nota de junho de mesmo valor, deixando para o card de junho a nota de maio (falso "valor diverge"). Agora as notas
-// são distribuídas de uma vez, pelo menor custo total: custo = dias entre a nota e o fechamento do card + 30 se o valor não bate (até 1%) + a diferença
-// em % do valor. Card sem nota custa 60. Assim a data manda quando os valores não decidem, e o valor manda quando as datas são parecidas.
-const CUSTO_SEM_NOTA = 60, PENALIDADE_VALOR = 30;
+// são distribuídas de uma vez, só entre pares que podem ser ligados (data ±30 dias e valor até 1%), pelo menor total de dias entre nota e fechamento;
+// card sem nota custa 60 (sempre mais que qualquer par válido), então o máximo de cards fica com nota e cada um com a mais próxima em data.
+const CUSTO_SEM_NOTA = 60;
 function custoPar(c, n) {
     const valor = Number(c.valor) || 0;
-    const criado = dia(c.criadoEm) || "0000-00-00", fechado = dia(c.fechadoEm) || criado;
-    if (n.data < addDias(criado, -JANELA_ANTES) || n.data > addDias(fechado, JANELA_DEPOIS)) return null;
-    const pct = valor ? Math.abs(n.total - valor) / valor : 1;
-    const bate = Math.abs(n.total - valor) <= Math.max(0.05, valor * LIMITE_PCT);
-    return Math.abs(difDias(n.data, fechado)) + (bate ? 0 : PENALIDADE_VALOR + Math.min(pct, 1) * 100);
+    const fechado = dia(c.fechadoEm) || dia(c.criadoEm) || "0000-00-00";
+    if (!naJanela(n, fechado) || !bateValor(n.total, valor)) return null;   // só par que pode ser ligado (data ±30 dias e valor até 1%)
+    return Math.abs(difDias(n.data, fechado));
 }
 // -> Map card.id -> nota reservada (ou null). Exata para até 8 cards e 12 notas; acima disso devolve null (cai na regra antiga, card a card).
 function distribuirNotas(cards, nfs) {
@@ -93,7 +108,7 @@ function avaliarVendas(cards, nfsPorCnpj) {
             // com a distribuição: o card vê a nota dele e as que ninguém reservou (para soma de notas); nunca a nota reservada para outro card
             const livres = todas.filter(n => !usadas.has(cnpj + ":" + n.numero) && (!reserva || n === minha || !reservadas.has(n)));
             const r = avaliarVenda(c, livres, minha);
-            if (r.estado === "ok" || r.estado === "ok_soma" || (r.estado === "valor_diverge" && (r.sugerido != null || reserva))) (r.usadas || []).forEach(n => usadas.add(cnpj + ":" + n.numero));
+            if (r.estado === "ok" || r.estado === "ok_soma") (r.usadas || []).forEach(n => usadas.add(cnpj + ":" + n.numero));
             out.set(c.id, r);
         }
     }
@@ -116,4 +131,4 @@ function produtoCompativel(maquina, segmento, itens, tabela) {
     return [...tc].some(t => tn.has(t)) || compactar(textoNota).includes(compactar(maquina).slice(0, 6)) ? { ok: true } : { ok: false, familiasCard: [], familiasNota: [...fn] };
 }
 
-module.exports = { distribuirNotas, produtoCompativel, LIMITE_PCT, avaliarVenda, avaliarVendas, ehTeste, TOLERANCIA_PCT, DIAS_ESPERA_SEM_NOTA };
+module.exports = { distribuirNotas, outroMes, JANELA_DIAS, produtoCompativel, LIMITE_PCT, avaliarVenda, avaliarVendas, ehTeste, TOLERANCIA_PCT, DIAS_ESPERA_SEM_NOTA };
