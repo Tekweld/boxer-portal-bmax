@@ -151,6 +151,7 @@ async function rodar({ modo = modoAtual(), limite = LIMITE_POR_RODADA, deps = {}
     const papeis = new Map((await d.sequelize.query(`SELECT DISTINCT ON (regexp_replace(n.cnpj, '\\D', '', 'g')) regexp_replace(n.cnpj, '\\D', '', 'g') AS cnpj, u.role, n.revenda, n."createdAt" AS em FROM "Negociacoes" n JOIN "Users" u ON u.id = n.user_id ORDER BY regexp_replace(n.cnpj, '\\D', '', 'g'), n."createdAt" DESC`, { type: require("sequelize").QueryTypes.SELECT })).map(r => [r.cnpj, { papel: r.role, revenda: r.revenda, em: r.em }]));
     const ctx = await d.motor.carregarContexto();
     const opcoes = await opcoesDoPipefy(d.pipefyFetch);
+    await require("./influenciadores").carregarInfluenciadores({ pipefyFetch: d.pipefyFetch });   // representante que é influenciador nunca é trocado
     const planos = [], erros = [];
     for (const { card, ult_acao: ultAcao, ult_status: ultStatus, ult_meta: ultMeta } of cards) {
         try {

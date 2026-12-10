@@ -263,6 +263,7 @@ function dentroDaJanelaPortal(raw) {
     return !!fechamento && fechamento >= JANELA_VENDAS_ANTIGAS;
 }
 const MAX_VENDIDOS_POR_RODADA = 15;
+const MAX_CEP_POR_RODADA = 25;   // vendas antigas que só precisam do CEP (consulta barata ao CNPJ)
 
 // Quando o card foi vendido: "Data de fechamento" (dd/mm/aaaa) ou, sem ela, a primeira vez que entrou na fase vendida (lido ao vivo do Pipefy).
 async function dataDoVendido(raw, d) {
@@ -320,7 +321,7 @@ async function opcoesRevendaRep(d) {
     if (d._opcoesRR) return d._opcoesRR;
     const r = await d.pipefyFetch(`query($id: ID!) { pipe(id: $id) { start_form_fields { id options } } }`, { id: PIPE_ID });
     const f = id => ((r.pipe.start_form_fields.find(x => x.id === id) || {}).options) || [];
-    return (d._opcoesRR = { revenda: f("revenda_loja"), representante: f("representante") });
+    return (d._opcoesRR = { revenda: f("revenda_loja"), representante: f("representante"), maquina: f("m_quina_de_interesse") });
 }
 
 // RODÍZIO (André, 09/12/2026): quando há mais casos que o limite da rodada, o ponto de partida avança a cada janela de 6 horas (sem guardar estado), para nenhum card ficar
@@ -398,6 +399,29 @@ async function verificarRevendaRepAbertos(cards, d, { aplicar = false, registrar
     return r;
 }
 
+// MÁQUINA DE INTERESSE VAZIA (André, 10/12/2026): o modelo costuma estar escrito em Aplicação, Notas, Produtos, Produto recomendado, Histórico da conversa ou
+// nos comentários (ex.: TUBOARTE: "Plasma HARDCUT 82 CNC" e "Comprou cut 82"). Devolve a opção do Pipefy quando os textos citam UM único modelo; com dois ou
+// mais modelos diferentes não adivinha. Opções genéricas (Outro, Não sabe, Consumíveis, Laser sem modelo, Robô) nunca são escolhidas pelo texto.
+const MAQ_GENERICAS = /^(outro|nao sabe|consumiveis|laser \(modelo nao informado\)|robo \/ braco robotico)$/;
+function maquinaDosTextos(opcoes, textos) {
+    const compacto = s => semAcento(s).replace(/[^a-z0-9]/g, "");
+    const texto = compacto((textos || []).filter(Boolean).join(" | "));
+    if (!texto) return null;
+    const achadas = new Set();
+    for (const o of opcoes || []) {
+        if (MAQ_GENERICAS.test(semAcento(o).trim())) continue;
+        const k = compacto(o);
+        const chaves = new Set([k]);
+        if (/^hard/.test(k) && k.length > 6) chaves.add(k.slice(4));                       // "Hardcut 82" também como "cut 82"
+        const pal = String(o).trim().split(/\s+/);
+        if (pal.length >= 2) { const resto = compacto(pal.slice(1).join(" ")); if (resto.length >= 5 && /\d/.test(resto) && /[a-z]/.test(resto)) chaves.add(resto); }   // "Laser LQ1250" -> "lq1250"
+        if ([...chaves].some(c => c.length >= 4 && texto.includes(c))) achadas.add(o);
+    }
+    // "Hardcut 105X" contém "Hardcut 10..."? não: as chaves são o nome inteiro; mas descarta a opção contida em outra achada (ex.: "Migflex 250" x "Migflex 2500")
+    const lista = [...achadas].filter(o => ![...achadas].some(x => x !== o && compacto(x).includes(compacto(o))));
+    return lista.length === 1 ? lista[0] : null;
+}
+
 async function verificarVendidos(cards, d, opts = {}) {
     const { aplicar = false, registrar = async () => {}, feito = () => {} } = opts;
     const r = { total: 0, incompletos: 0, recentes: 0, antigos: 0, porCampo: {}, alertas: [], corrigidos: 0 };
@@ -416,7 +440,10 @@ async function verificarVendidos(cards, d, opts = {}) {
         // Indústria: não gera comissão nem entra no Portal, então não se cobra classe, revenda, representante etc. Ex.: Alpha Industrial Solutions (12A antigo
         // do funil BMAX do RD). O 12A vendido com a etiqueta "12A – Vendido (revenda)" é lido como Indústria (etiquetasEfetivas) e continua cobrado.
         const efet = require("./etiquetasEfetivas").etiquetasEfetivasDoCard(raw);
-        const foraDoPortal = !efet.includes("RD: Indústria") && efet.some(e => e === "RD: BMAX" || e === "RD: Revenda");
+        // PCI 12A VENDIDO (André, 10/12/2026): quem vendeu foi a revenda; não se cobra mais como venda Indústria (classe, revenda, representante...) e não vira
+        // dúvida. Vale para o 12A com a etiqueta "12A – Vendido (revenda)" e para o 12A antigo do funil BMAX. Só o CEP vazio continua sendo preenchido.
+        const vendido12a = A.pciKey(base.pci) === "PCI12A" || ((raw.labels || []).some(l => /^12a\s*[–—-]\s*vendido/i.test(String(l && l.name || "").trim())));
+        const foraDoPortal = vendido12a || (!efet.includes("RD: Indústria") && efet.some(e => e === "RD: BMAX" || e === "RD: Revenda"));
         const lac0 = foraDoPortal ? [] : Pistas.lacunasDoVendido(base);
         if (lac0.length) r.incompletos++;
         // CEP (André, 09/12/2026): o campo CEP é obrigatório em todo card do BMax; vazio = o auditor busca o CEP do CNPJ (BrasilAPI) e preenche, sem exceção de data.
@@ -448,21 +475,36 @@ async function verificarVendidos(cards, d, opts = {}) {
         if (vivo && String(campoDoCard(vivo, "cep") || "").trim()) return;
         for (const x of camposCep) { await d.updateCardField(c.id, x.campo, x.para); await registrar(c, "campo", x.campo, x.de, x.para, "CEP do cadastro do CNPJ (BrasilAPI)"); notas.push(`${x.rotulo} preenchido: ${x.para} (${x.origem}).`); feito(c, `preencheu ${x.rotulo} do card vendido: ${x.para} (${x.origem})`); r.corrigidos++; }
     };
-    for (const it of girar(fila, rodizioInicio(fila.length, MAX_VENDIDOS_POR_RODADA))) {
+    // PRIORIDADE (André, 10/12/2026): a fila chegou a 427 vendas e um caso como o TUBOARTE esperava até 14 dias. Primeiro as vendas com pendência real (rodízio de
+    // MAX_VENDIDOS_POR_RODADA, com o Motor); depois, numa fila própria e barata, as que só precisam do CEP (só consulta o CNPJ, sem o Motor).
+    const prio = fila.filter(x => !x.soCep), soCepFila = fila.filter(x => x.soCep);
+    r.filaPrioritaria = prio.length; r.filaCep = soCepFila.length;
+    const ordem = [...girar(prio, rodizioInicio(prio.length, MAX_VENDIDOS_POR_RODADA)), ...girar(soCepFila, rodizioInicio(soCepFila.length, MAX_CEP_POR_RODADA))];
+    let cepsFeitos = 0;
+    for (const it of ordem) {
         const { raw, cnpj, base, lac0, cepVazio, cls, acess, pciK, semPci, pciRealEmAcessorio, precisaCoerencia, precisaRR, vendaAcessorioNova } = it;
         const c = { id: String(raw.id), titulo: raw.title || "" };
         const link = `https://app.pipefy.com/open-cards/${c.id}`;
+        if (it.soCep) {   // legado/fora do funil/12A vendido: só o CEP, pelo cadastro do CNPJ
+            if (cepsFeitos >= MAX_CEP_POR_RODADA) continue;
+            cepsFeitos++;
+            let info = null;
+            try { info = await d.motor.consultarCnpj(cnpj, (d._ctxCnpj = d._ctxCnpj || { cache: { cnpj: new Map() } })); } catch (e) { info = null; }
+            const cep = info && /^\d{8}$/.test(String(info.cep || "")) ? String(info.cep) : null;
+            if (!cep) continue;   // venda antiga sem CEP achado: não vira alerta (só ruído); tenta de novo no próximo rodízio
+            if (!aplicar) { feito(c, `preencheria CEP do card vendido: ${cep} (cadastro do CNPJ, ${info.fonte || "Receita"})`); continue; }
+            const vivo = (await d.pipefyFetch(`query($id: ID!) { card(id: $id) { fields { value field { id } } } }`, { id: c.id })).card;
+            if (vivo && String(campoDoCard(vivo, "cep") || "").trim()) continue;
+            await d.updateCardField(c.id, "cep", cep);
+            await registrar(c, "campo", "cep", null, cep, `CEP do cadastro do CNPJ (${info.fonte || "Receita"})`);
+            await d.createComment(c.id, `🤖 Auditor: CEP preenchido: ${cep} (cadastro do CNPJ na ${info.fonte || "Receita"}).`);
+            feito(c, `preencheu CEP do card vendido: ${cep} (cadastro do CNPJ, ${info.fonte || "Receita"})`); r.corrigidos++;
+            continue;
+        }
         if (tratados >= MAX_VENDIDOS_POR_RODADA) {
             // passou do orçamento de leituras desta rodada: ainda assim avisa (só com o que já está no card), senão estes cards nunca seriam alcançados
             for (const l of lac0 || []) r.porCampo[l.campo] = (r.porCampo[l.campo] || 0) + 1;
-            if (lac0 && lac0.length) r.alertas.push({ card: c.id, titulo: c.titulo, link, tipo: "vendido_incompleto", motivo: `card vendido com campo obrigatório vazio: ${lac0.map(l => l.campo).join(", ")}. O auditor ainda não analisou este card (fila de ${fila.length} vendas, ${MAX_VENDIDOS_POR_RODADA} por rodada, em rodízio): na próxima vez ele tenta preencher e diz o motivo do que não conseguir` });
-            continue;
-        }
-        if (it.soCep) {   // legado/fora do funil: só o CEP
-            tratados++;
-            let an0; const notas0 = [];
-            await preencherCep(c, link, cnpj, raw, async () => (an0 === undefined ? (an0 = await analisarSeguro(raw, d)) : an0), notas0);
-            if (aplicar && notas0.length) await d.createComment(c.id, "🤖 Auditor: " + notas0.join(" "));
+            if (lac0 && lac0.length) r.alertas.push({ card: c.id, titulo: c.titulo, link, tipo: "vendido_incompleto", motivo: `card vendido com campo obrigatório vazio: ${lac0.map(l => l.campo).join(", ")}. O auditor ainda não analisou este card (fila de ${prio.length} vendas com pendência, ${MAX_VENDIDOS_POR_RODADA} por rodada, em rodízio): na próxima vez ele tenta preencher e diz o motivo do que não conseguir` });
             continue;
         }
         const dt = await dataDoVendido(raw, d);
@@ -490,6 +532,12 @@ async function verificarVendidos(cards, d, opts = {}) {
                 if (!base.revenda.trim()) { const nome = Ag.opcaoDoPipefy(opc.revenda, r5.revenda ? r5.revenda.nome : "Sem revenda"); if (nome) planos.push({ campo: "revenda_loja", rotulo: "Revenda/Loja", lacuna: "Revenda/Loja", para: nome, origem: why + (r5.revenda ? `: revenda ${r5.revenda.nome} a ${r5.revenda.km} km` : ": nenhuma revenda no raio") }); }
                 if (!base.representante.trim()) { const nome = Ag.opcaoDoPipefy(opc.representante, r5.representante || "Sem representante"); if (nome) planos.push({ campo: "representante", rotulo: "Representante", lacuna: "Representante", para: nome, origem: why + (r5.representante ? `: representante ${r5.representante}` : ": cobertura sem representante") }); }
             }
+        }
+        const maqAtual = campoDoCard(raw, "m_quina_de_interesse").replace(/[\[\]"\s]/g, "");
+        if (!maqAtual) {
+            const opcM = (await opcoesRevendaRep(d).catch(() => ({}))).maquina;
+            const maq = maquinaDosTextos(opcM, [campoDoCard(raw, "aplica_o"), campoDoCard(raw, "notas"), campoDoCard(raw, "produtos"), campoDoCard(raw, "produto_recomendado"), campoDoCard(raw, "hist_rico_da_conversa"), textos[4]]);
+            if (maq) planos.push({ campo: "m_quina_de_interesse", rotulo: "Máquina de interesse", lacuna: null, para: [maq], origem: `o modelo ${maq} está escrito no card (aplicação/notas/produtos/comentários)` });
         }
         if (cnpj.length !== 14 && pistas.cnpjs.length === 1) planos.push({ campo: "cnpj", rotulo: "CNPJ", lacuna: "CNPJ", para: pistas.cnpjs[0], origem: "único CNPJ válido escrito nas notas/comentários" });
         const vt = !base.valorTotal.trim() && valorDosProdutos(campoDoCard(raw, "produtos"));
@@ -549,7 +597,7 @@ async function verificarVendidos(cards, d, opts = {}) {
             for (const l of falta) r.porCampo[l.campo] = (r.porCampo[l.campo] || 0) + 1;
             // POR QUE NÃO PREENCHEU (André, 10/12/2026): cada campo que ficou vazio sai com o motivo, para a equipe saber o que fazer (ex.: TUBOARTE)
             const porque = porqueNaoPreencheu({ maquina: campoDoCard(raw, "m_quina_de_interesse"), acess, analise: an, pistas });
-            r.alertas.push({ card: c.id, titulo: c.titulo, link, tipo: "vendido_incompleto", motivo: `card vendido com campo obrigatório vazio: ${falta.map(l => l.campo + (l.sugestao ? ` (${l.sugestao})` : "") + (porque(l.campo) ? ` [não preenchi: ${porque(l.campo)}]` : "")).join("; ")}${!podeGravar && planos.length ? ` | proposta do auditor (venda anterior a 03/12, só com aprovação): ${planos.map(p => `${p.rotulo} ${p.para} (${p.origem})`).join("; ")}` : ""}` });
+            r.alertas.push({ card: c.id, titulo: c.titulo, link, tipo: "vendido_incompleto", motivo: `card vendido com campo obrigatório vazio: ${falta.map(l => l.campo + (l.sugestao ? ` (${l.sugestao})` : "") + (porque(l.campo) ? ` [não preenchi: ${porque(l.campo)}]` : "")).join("; ")}` });   // (10/12/2026) campo VAZIO é sempre gravado (podeGravarVazio), então não há mais "proposta só com aprovação" aqui
         }
     }
     for (const a of r.alertas) if (!a.responsavel && respPorCard.get(String(a.card))) a.responsavel = respPorCard.get(String(a.card));
@@ -561,12 +609,13 @@ function porqueNaoPreencheu({ maquina, acess, analise, pistas }) {
     const maq = String(maquina || "").replace(/[\[\]"]/g, "").trim();
     const doMotor = () => {
         if (acess) return "o item vendido é consumível/acessório, sem revenda/representante de máquina";
-        if (!maq || /^outro$/i.test(maq)) return `Máquina de interesse ${maq ? '"Outro"' : "vazia"}: sem o produto o Motor PCI não define PCI, revenda nem representante (preencher a máquina vendida)`;
         if (analise === undefined) return "o Motor PCI não foi consultado nesta rodada";
         if (!analise) return "o Motor PCI não respondeu (tento de novo na próxima rodada)";
         const res = analise.resultado || {};
         if (analise.origem && analise.origem.origem && analise.origem.origem !== "boxer") return `o lead é de origem "${analise.origem.origem}"; o auditor só completa lead da Boxer`;
-        if (res.estado !== "definido") return `o Motor PCI não conseguiu definir o PCI${res.motivo ? ` (${String(res.motivo).slice(0, 120)})` : ""}`;
+        if (res.estado !== "definido") return (!maq || /^outro$/i.test(maq))
+            ? `Máquina de interesse ${maq ? '"Outro"' : "vazia"} e nenhum modelo escrito em Aplicação/Notas/Produtos/comentários: sem o produto o Motor PCI não define PCI, revenda nem representante (preencher a máquina vendida)`
+            : `o Motor PCI não conseguiu definir o PCI${res.motivo ? ` (${String(res.motivo).slice(0, 120)})` : ""}`;
         if (res.confianca !== "alta") return `o Motor PCI ficou com confiança ${res.confianca || "baixa"}; o auditor só grava com confiança alta`;
         return "o nome indicado pelo Motor não existe nas opções do Pipefy";
     };
@@ -596,6 +645,7 @@ async function rodar({ modo = modoAtual(), deps = {} } = {}) {
     const linhas = await sequelize.query(`SELECT card FROM bmax_pipefy_cache_cards WHERE pipe = :p`, { replacements: { p: PIPE_NOME }, type: QueryTypes.SELECT });
     const cards = linhas.map(r => (typeof r.card === "string" ? JSON.parse(r.card) : r.card));
     const membros = indexarMembros(((await d.pipefyFetch(`query($id: ID!) { pipe(id: $id) { members { user { id name email } } } }`, { id: PIPE_ID })).pipe.members || []).map(m => m.user));
+    await require("./influenciadores").carregarInfluenciadores({ pipefyFetch: d.pipefyFetch });   // lista automática (opções do Pipefy - cadastro - pessoas da Boxer)
     let _ctxMotor = null;
     d.contextoMotor = async () => (_ctxMotor = _ctxMotor || await d.motor.carregarContexto());
     d.papeis = new Map();
@@ -802,7 +852,7 @@ async function rodar({ modo = modoAtual(), deps = {} } = {}) {
 }
 
 module.exports = {
-    planejarRevendaRep, verificarAcessoriosAbertos, rodizioInicio, girar, porqueNaoPreencheu,
+    planejarRevendaRep, verificarAcessoriosAbertos, rodizioInicio, girar, porqueNaoPreencheu, maquinaDosTextos,
     rodar, responsavelDosComentarios, caminhoDosComentarios, planejarCampos, ETIQUETA_REVENDA, modoAtual, planejarEtiqueta, planejarPci, planejarResponsavel, deveRemoverEtiquetaInserida, nomesDoCampoResponsavel, indexarMembros, estadoDoCard,
     ETIQUETA_INDUSTRIA, FASES_ABERTAS, dentroDaJanelaPortal, LIMITE_POR_RODADA, verificarVendidos, ehFaseVendida, valorDosProdutos,
 };

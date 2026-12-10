@@ -634,7 +634,7 @@ async function checarMudancasCampos(ctx) {
         titulo: `"${m.nome}" (${m.revenda || "sem revenda"}): ${A.ROTULO_CAMPO[m.campo]} mudou de ${A.mostrarValor(m.campo, m.antes)} para ${A.mostrarValor(m.campo, m.depois)}${m.severidade === "alta" ? " (venda já creditada)" : ""}${respTxt({ responsavel: respPorCard.get(String(m.card_id)) })}`,
         detalhe: { card: m.card_id, campo: m.campo, antes: m.antes, depois: m.depois },
         link: linkCard(m.card_id),
-        acao: (m.severidade === "alta" ? "Conferir no Extrato de Comissões se a comissão já creditada continua correta e se a mudança foi intencional." : "Conferir se a mudança foi intencional.") + " Se estiver certa, comente no card \"Mudança confirmada\" (André, Julio ou Bruno) e o aviso some na próxima rodada.",
+        acao: (m.severidade === "alta" ? "Conferir no Extrato de Comissões se a comissão já creditada continua correta e se a mudança foi intencional." : "Conferir se a mudança foi intencional.") + " Se estiver certa, clique em \"Mudança correta\" na aba Auditor diário do Portal (ou comente \"Mudança confirmada\" no card) e o aviso some.",
     }));
 }
 
@@ -860,6 +860,7 @@ async function rodarAuditoria({ rodada = "manual", dryRun = false } = {}) {
                     : "Definir quem é o responsável e preencher os dois campos (cabeçalho e formulário)." });
         }
         for (const e of correcoes.erros) ctx.avisos.push(`Correção do card ${e.card}: ${e.erro}`);
+        try { const inf = require("./influenciadores").influenciadoresAtuais(); if (inf.length) ctx.avisos.push(`Influenciadores de demanda reconhecidos no campo Representante (não são cobrados nem trocados): ${inf.join(", ")}. Lista automática: opções do Pipefy que não são representante cadastrado no Portal nem pessoa da Boxer.`); } catch (e) { /* só informativo */ }
     } catch (e) {
         erros++;
         logger.error({ message: "Auditor: correções automáticas falharam", error: e.message });

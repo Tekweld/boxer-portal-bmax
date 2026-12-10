@@ -26,6 +26,24 @@ router.get("/achados", ...soAdmin, async (req, res) => {
     }
 });
 
+// "Mudança correta" (André, 10/12/2026): um clique na aba Auditor diário encerra o aviso de mudança de PCI/produto/classe. Apaga a mudança registrada
+// (o retrato do card já está atualizado, então ela não volta) e marca o achado como resolvido. Fica no log de auditoria quem confirmou.
+router.post("/achados/:id/confirmar-mudanca", ...soAdmin, sensitiveActionRateLimit, async (req, res) => {
+    try {
+        const [a] = await sequelize.query(`SELECT id, chave, checagem, titulo FROM bmax_auditoria_achados WHERE id = :id AND resolvido_em IS NULL`, { replacements: { id: Number(req.params.id) }, type: QueryTypes.SELECT });
+        if (!a) return res.status(404).json({ error: "Achado não encontrado ou já resolvido." });
+        const m = /^mudanca:(\d+)$/.exec(a.chave || "");
+        if (a.checagem !== "mudanca_campos" || !m) return res.status(400).json({ error: "Só aviso de mudança de PCI/produto/classe pode ser confirmado aqui." });
+        await sequelize.query(`DELETE FROM bmax_auditoria_card_mudancas WHERE id = :m`, { replacements: { m: Number(m[1]) } });
+        await sequelize.query(`UPDATE bmax_auditoria_achados SET resolvido_em = now() WHERE id = :id`, { replacements: { id: a.id } });
+        const quem = (req.user && (req.user.username || req.user.email || req.user.name)) || "admin";
+        try { await require("../services/audit.service").registrarAgente({ action: "auditor_mudanca_confirmada", entityType: "auditoria_achado", entityId: String(a.id), metadata: { chave: a.chave, titulo: a.titulo }, username: quem }); } catch (e) { /* log é complementar */ }
+        res.json({ ok: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 router.get("/execucoes", ...soAdmin, async (req, res) => {
     try {
         res.json(await sequelize.query(

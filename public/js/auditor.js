@@ -38,10 +38,17 @@ function auditorLinhaAchado(a) {
     return `<tr>
         <td style="white-space:nowrap;color:${AUDITOR_SEV_COR[a.severidade] || "inherit"};font-weight:700">${esc((a.severidade || "").toUpperCase())}</td>
         <td>${esc(AUDITOR_GRUPO[a.grupo] || a.grupo)}</td>
-        <td>${esc(a.titulo)}${a.acao_sugerida || a.acao ? `<div style="color:var(--muted);font-size:12px;margin-top:2px">O que fazer: ${esc(a.acao_sugerida || a.acao)}</div>` : ""}${link}${auditorCards(a)}</td>
+        <td>${esc(a.titulo)}${a.acao_sugerida || a.acao ? `<div style="color:var(--muted);font-size:12px;margin-top:2px">O que fazer: ${esc(a.acao_sugerida || a.acao)}</div>` : ""}${link}${auditorCards(a)}${a.checagem === "mudanca_campos" && !a.resolvido_em && a.id ? ` <button class="btn btn-sm" style="margin-left:6px" onclick="confirmarMudancaAuditor(${Number(a.id)}, this)">Mudança correta</button>` : ""}</td>
         <td style="white-space:nowrap">${a.primeira_vez ? auditorData(a.primeira_vez) : "—"}</td>
         <td style="white-space:nowrap">${a.resolvido_em ? auditorData(a.resolvido_em) : (a.ultimo_aviso_em ? auditorData(a.ultimo_aviso_em) : "nunca")}</td>
     </tr>`;
+}
+
+// Um clique encerra o aviso de mudança de PCI/produto/classe que está certa (fica registrado quem confirmou)
+async function confirmarMudancaAuditor(id, btn) {
+    btn.disabled = true; btn.textContent = "Confirmando...";
+    try { await auditorFetch(`/achados/${id}/confirmar-mudanca`, { method: "POST" }); toast("Mudança confirmada: o aviso foi encerrado.", "success"); carregarAuditor(); }
+    catch (e) { toast(e.message || "Erro ao confirmar", "error"); btn.disabled = false; btn.textContent = "Mudança correta"; }
 }
 
 function auditorTabela(achados, resolvidos) {
