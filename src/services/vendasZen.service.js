@@ -82,7 +82,7 @@ function avaliarVenda(card, nfs, preferida = null) {
     // 3) nenhuma bate: NÃO liga. Pista = a mais parecida (data + valor), só para quem for conferir.
     const pct = n => (valor ? Math.abs(n.total - valor) / valor : 1);
     const prox = venda.slice().sort((a, b) => (Math.abs(difDias(a.data, fechado)) + pct(a) * 100) - (Math.abs(difDias(b.data, fechado)) + pct(b) * 100))[0];
-    return { estado: "valor_diverge", nota: prox.numero, nid: prox.id, pedidoId: (prox.cab && prox.cab.pedido_id) || null, notaData: prox.data, notaTotal: prox.total, diff: prox.total - valor, pct: pct(prox), sugerido: null, usadas: [],
+    return { estado: "valor_diverge", nota: prox.numero, nid: prox.id, notaData: prox.data, notaTotal: prox.total, diff: prox.total - valor, pct: pct(prox), sugerido: null, usadas: [],
         janela: { de: addDias(fechado, -JANELA_DIAS), ate: addDias(fechado, JANELA_DIAS) } };
 }
 

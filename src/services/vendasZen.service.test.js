@@ -130,16 +130,6 @@ describe("checarVendasZen (auditor)", () => {
         // venda 30.000 + brinde 239 não soma para um card de 30.239,50 fora de 1%? (soma não existe: só a venda conta)
         expect(V.avaliarVenda(c({ valor: 31000 }), V.paraConferir([n("1", 30000, "Venda"), n("2", 1000, "Saída de brinde")])).estado).toBe("valor_diverge");
     });
-    test("Scatto: card maior que a nota e pedido parcelado -> dica de juros do parcelamento", async () => {
-        const nota = [{ id: 5, numero: "126126", total: 11600, data: dias(10), cab: { operacao_fiscal: "Venda", pedido_id: "32159" } }];
-        const cx = ctx([c({ valor: 11898 })], nota);
-        cx.zen.pedidoDeVenda = async () => ({ forma_pagamento: "0/30/60/90/120/150" });
-        const r = await checarVendasZen(cx);
-        expect(r[0].checagem).toBe("venda_valor_zen");
-        expect(r[0].acao).toMatch(/parcelado em 6x/);
-        cx.zen.pedidoDeVenda = async () => ({ forma_pagamento: "0" });
-        expect((await checarVendasZen(cx))[0].acao).not.toMatch(/parcelado/);
-    });
     test("card com o CNPJ da própria empresa (Tekweld) vira achado e não liga nota", async () => {
         const n = { id: 5, numero: "5", total: 55000, data: dias(10), cab: { operacao_fiscal: "Venda", cliente: { nome: "Tekweld Importação E Comercio De Maquinas Industriais Ltda" } } };
         const r = await checarVendasZen(ctx([c({ cnpj: "99888777000166" })], [n]));

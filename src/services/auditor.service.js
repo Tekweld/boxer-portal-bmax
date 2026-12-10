@@ -624,20 +624,13 @@ async function checarVendasZen(ctx) {
                     else r.complementoNaoFecha = { complemento: j.complemento, soma, falta: c.valor - soma };
                 } else if (j) { ctx.avisos.push(`Divergência Pipefy x ZEN justificada em "${c.nome}" (card ${brl(c.valor)}, nota ${brl(r.notaTotal)}): ${j.por} em ${j.em}: "${j.texto.slice(0, 140)}". Não cobrada.`); justificada = true; }
             } catch (e) { /* sem ler os comentários: segue como divergência normal */ }
-            // PARCELAMENTO (André, 10/12/2026, caso Scatto: card R$ 11.898, nota R$ 11.600 em 6x): card MAIOR que a nota com pedido parcelado
-            // costuma ser juros do parcelamento (ou frete) somado no card. A comissão é sobre a nota: o card tem que ter o total da nota.
-            let parcelado = null;
-            if (!justificada && r.diff < 0 && r.pedidoId && ctx.zen.pedidoDeVenda) {
-                try { const ped = await ctx.zen.pedidoDeVenda(r.pedidoId); const fp = String((ped && ped.forma_pagamento) || "").replace(/\s+/g, ""); if (fp.split("/").length > 1) parcelado = { forma: fp, parcelas: fp.split("/").length }; } catch (e) { /* sem o pedido: segue sem a dica */ }
-            }
-            const dicaParcela = parcelado ? ` Pedido ${r.pedidoId} parcelado em ${parcelado.parcelas}x (${parcelado.forma}): a diferença pode ser juros do parcelamento (ou frete) somado no card. Comissão é sobre a nota: o card deve ter o total da nota.` : "";
             // (André, 10/12/2026) acima de 1% a nota NÃO é ligada ao card: a mais parecida vai só como pista
             if (!justificada) achados.push({
                 chave: `venda_valor_zen:${c.id}`, grupo: "cards", checagem: "venda_valor_zen", severidade: "media",
                 titulo: `"${c.nome}" (${brl(c.valor)}, vendido em ${base.fechadoEm}): nenhuma nota do ZEN com o mesmo valor (até 1%) entre ${dataBr(r.janela && r.janela.de)} e ${dataBr(r.janela && r.janela.ate)}. A mais parecida: nota ${r.nota} ${brl(r.notaTotal)} de ${dataBr(r.notaData)} (diferença ${brl(r.diff)}, ${(r.pct * 100).toFixed(1).replace(".", ",")}%)${respTxt(c)}`,
-                detalhe: { ...base, pista: r.nota, notaData: r.notaData, notaTotal: r.notaTotal, diferenca: r.diff, pct: r.pct, parcelado },
+                detalhe: { ...base, pista: r.nota, notaData: r.notaData, notaTotal: r.notaTotal, diferenca: r.diff, pct: r.pct },
                 link: linkCard(c.id),
-                acao: `Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card.${dicaParcela} Se houve venda complementar, o André, o Julio ou o Bruno comenta \"Divergência justificada: venda complementar de R$ valor\" e o auditor confere se nota + complemento = card. Outro motivo real: \"Divergência justificada: motivo e valor\".${r.complementoNaoFecha ? ` ATENÇÃO: o complemento comentado (${brl(r.complementoNaoFecha.complemento)}) não fecha a conta: nota + complemento = ${brl(r.complementoNaoFecha.soma)}, card ${brl(c.valor)}, diferença ${brl(r.complementoNaoFecha.falta)}.` : ""}`,
+                acao: `Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card. Se houve venda complementar, o André, o Julio ou o Bruno comenta \"Divergência justificada: venda complementar de R$ valor\" e o auditor confere se nota + complemento = card. Outro motivo real: \"Divergência justificada: motivo e valor\".${r.complementoNaoFecha ? ` ATENÇÃO: o complemento comentado (${brl(r.complementoNaoFecha.complemento)}) não fecha a conta: nota + complemento = ${brl(r.complementoNaoFecha.soma)}, card ${brl(c.valor)}, diferença ${brl(r.complementoNaoFecha.falta)}.` : ""}`,
             });
         }
         // BRINDE DENTRO DO VALOR DO CARD (André, 10/12/2026): não há comissão sobre brinde; o card deve ter só o valor das notas de venda
