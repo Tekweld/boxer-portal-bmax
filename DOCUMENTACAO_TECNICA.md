@@ -639,3 +639,4 @@ Código: `src/services/vendasZen.service.js` (regra do vínculo), `auditor.servi
 - **Ainda NÃO bloqueia** (decisão pendente do André): login da revenda, novos créditos de cashback de vendas que fecharem, cards abertos que já estão com ela (PCI 12/12A).
 - **Política:** Política Comercial BMax cap. 4: inadimplência zera a nota e tira a revenda do programa.
 - **Blindagem por CNPJ (motorPciBlindagem):** vínculo com revenda inativa (todos os cadastros do nome/grupo inativos) não blinda mais o lead; o Agente PCI/auditor tratam como lead normal e o comentário avisa "vínculo com revenda desativada ignorado". Se o cadastro não puder ser lido, a blindagem é mantida.
+- **Validação (10/12/2026):** com as 3 lojas da WST inativas, o Motor no CEP 09930-270 (Diadema, endereço da WST) listou só revendas ativas no raio de 50 km (Aldesoldas 8,9 km, Metatrônica 10,3 km, Ultra Maquinas SP 0002/0006 15,5 km, AlugaASoldas 31,5 km).
