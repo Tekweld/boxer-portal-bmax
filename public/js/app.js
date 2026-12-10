@@ -344,7 +344,7 @@ $("btnVoltarDash").addEventListener("click", () => show("dash"));
 $("btnVoltarExtrato").addEventListener("click", () => show("dash"));
 $("btnSolicitarSaque").addEventListener("click", openSaqueModal);
 $("statCashback").addEventListener("click", async () => {
-    if (!session.role) return;
+    if (!session.role || session.role === "funcionario") return;   // funcionário só vê o saldo no card (sem tela de extrato)
     show("extrato");
     await refreshCashback();
 });

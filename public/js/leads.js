@@ -218,8 +218,8 @@ function render() {
   }
   $("statVendas").textContent = vendas.length;
 
-  if (session.role === "adm") {
-    // Admin: o Cashback Total é o SALDO CREDITADO do extrato (mesma fonte da aba Extrato de Comissões e da tela da revenda), não uma estimativa
+  if (session.role === "adm" || session.role === "funcionario") {
+    // Admin e funcionário Boxer: o Cashback Total é o SALDO CREDITADO do extrato (mesma fonte da aba Extrato de Comissões e da tela da revenda), não uma estimativa
     atualizarCashbackAdmin(rev);
   }
   // Revenda e representante: o valor vem do saldo real do extrato (cashback.js → updateDashCashback). Nunca estimativa.
@@ -241,8 +241,8 @@ function render() {
       if (box) box.title = "Saldo total da sua comissão no extrato (créditos menos saques e vencidos).";
     }
   }
-  // Funcionário Boxer não tem carteira de cashback/comissão: esconde o card (e o atalho para o extrato)
-  const cardCash = $("statCashback"); if (cardCash) cardCash.classList.toggle("hidden", session.role === "funcionario");
+  // Funcionário Boxer (10/12/2026): vê o card como o admin (saldo de cashback das revendas: total ou da revenda escolhida), sem o atalho para o extrato
+  const cardCash = $("statCashback"); if (cardCash) { cardCash.classList.remove("hidden"); const lk = cardCash.querySelector(".stat-link"); if (lk) lk.classList.toggle("hidden", session.role === "funcionario"); }
 
   const alertPanel = $("alertPanel");
   if (session.role === "adm") {

@@ -355,6 +355,18 @@ const TIPOS_AGENTE_VALIDOS =['revenda', 'representante', 'vendedor_interno'];
 // pro export multi-aba.
 async function listarAgentes(tipoAgente) {
     if (!TIPOS_AGENTE_VALIDOS.includes(tipoAgente)) return [];
+    // Revenda (André, 10/12/2026): lista TODAS as revendas cadastradas (nome do grupo quando há), com saldo 0 se nunca teve lançamento
+    // (ex.: Ultra Maquinas), mais qualquer conta de saldo que não seja de revenda cadastrada (ex.: "Sem Revenda").
+    if (tipoAgente === "revenda") {
+        return sequelize.query(
+            `SELECT nome, COALESCE(MAX(saldo), 0) AS saldo FROM (
+                 SELECT s.revenda AS nome, s.saldo FROM bmax_saldo s WHERE s.tipo_agente = 'revenda'
+                 UNION ALL
+                 SELECT COALESCE(NULLIF(TRIM(r.grupo), ''), r.name) AS nome, NULL AS saldo FROM "Revendas" r WHERE r.name IS NOT NULL
+             ) t GROUP BY nome ORDER BY LOWER(nome) ASC`,
+            { type: QueryTypes.SELECT }
+        );
+    }
     return sequelize.query(
         `SELECT s.revenda as nome, s.saldo
          FROM bmax_saldo s WHERE s.tipo_agente = :tipoAgente

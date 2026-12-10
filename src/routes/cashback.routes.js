@@ -30,7 +30,7 @@ async function revendaConsultadaPeloAdmin(req) {
     return { revenda: nome, grupo: rows.length ? rows[0].grupo : null };
 }
 
-router.get("/saldo", authenticate, authorize(["revenda", "representante", "adm"]), async (req, res) => {
+router.get("/saldo", authenticate, authorize(["revenda", "representante", "adm", "funcionario"]), async (req, res) => {
     try {
         if (req.user.role === "representante") {
             const alvoRev = typeof req.query.revenda === "string" ? req.query.revenda.trim() : "";
@@ -45,7 +45,8 @@ router.get("/saldo", authenticate, authorize(["revenda", "representante", "adm"]
             const saldo = await getSaldoRep(req.user.username);
             return res.json({ revenda: req.user.username, saldo });
         }
-        if (req.user.role === "adm") {
+        // Funcionário Boxer (André, 10/12/2026): vê no painel o mesmo saldo de cashback das revendas que o admin (só leitura, só o saldo)
+        if (req.user.role === "adm" || req.user.role === "funcionario") {
             if (req.query.todas === "1") {
                 const [r] = await sequelize.query(`SELECT COALESCE(SUM(saldo),0)::float AS total FROM bmax_saldo WHERE tipo_agente = 'revenda'`, { type: QueryTypes.SELECT });
                 return res.json({ revenda: "todas", saldo: Number(r.total) });
