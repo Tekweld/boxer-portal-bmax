@@ -20,8 +20,8 @@ const difDias = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);
 
 // SÓ NOTA DE VENDA (André, 10/12/2026, casos Viviane e Jjcorp): remessa de demonstração, saída de brinde etc. não são venda e não podem ser
 // ligadas a card. Vale "Venda..." (inclui "Venda não contribuinte") e "Remessa venda futura" (entrega de venda faturada antes). Sem a operação: aceita.
-// BRINDE (caso Rosman, 10/12/2026): card R$ 40.359 = nota de venda R$ 40.120 + nota de brinde R$ 239. A nota de brinde só entra SOMADA a uma nota de
-// venda, nunca sozinha (caso Jjcorp: card ligado só a uma saída de brinde).
+// BRINDE (André, 10/12/2026): nota de brinde NUNCA é ligada nem somada (não há comissão sobre brinde). Ela só é lida para avisar quando o valor do
+// card inclui um brinde (caso Rosman: card R$ 40.359 = venda R$ 40.120 + brinde R$ 239 -> o card deve ficar com R$ 40.120).
 const opDe = n => String((n && n.cab && n.cab.operacao_fiscal) || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const ehBrinde = n => /brinde/.test(opDe(n));
 const ehNotaDeVenda = n => { const op = opDe(n); return !op || /^venda/.test(op) || /venda\s+futura/.test(op); };
@@ -53,7 +53,11 @@ function avaliarVenda(card, nfs, preferida = null) {
     const fechado = dia(card.fechadoEm) || dia(card.criadoEm) || "0000-00-00";
     const cand = nfs.filter(n => naJanela(n, fechado));
     if (!cand.length) return { estado: "sem_nota", janela: { de: addDias(fechado, -JANELA_DIAS), ate: addDias(fechado, JANELA_DIAS) } };
-    const fim = r => ({ ...r, outroMes: outroMes(r.usadas, fechado) });
+    const fim = r => {
+        const soma = (r.usadas || []).reduce((t, n) => t + n.total, 0), sobra = valor - soma;
+        const brinde = sobra > 0.05 ? cand.find(n => n.soComplemento && Math.abs(n.total - sobra) <= 0.05) : null;
+        return { ...r, outroMes: outroMes(r.usadas, fechado), brindeNoCard: brinde ? { nota: brinde.numero, total: brinde.total, valorCerto: soma } : null };
+    };
     if (preferida && cand.includes(preferida) && bateValor(preferida.total, valor)) return fim({ estado: "ok", nota: preferida.numero, usadas: [preferida] });
     // 1) uma nota de valor igual (até 1%), a mais perto do fechamento
     const venda = cand.filter(n => !n.soComplemento);
@@ -61,15 +65,15 @@ function avaliarVenda(card, nfs, preferida = null) {
     const iguais = venda.filter(n => bateValor(n.total, valor)).sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado)));
     const exata = iguais.length && Math.abs(iguais[0].total - valor) <= 0.05;
     if (iguais.length && exata) return fim({ estado: "ok", nota: iguais[0].numero, usadas: [iguais[0]] });
-    // 2) pedido faturado em várias notas: soma de 2 a 6 notas = valor do card (até 1%); precisa de ao menos uma nota de venda (brinde só soma).
-    //    Se já há uma nota sozinha até 1% mas não exata, a soma só ganha se chegar MAIS perto do valor do card (Rosman: 40.120 + 239 = 40.359 exato).
-    const livres = cand.slice().sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado))).slice(0, 14);
+    // 2) pedido faturado em várias notas de venda: soma de 2 a 6 notas = valor do card (até 1%). Se já há uma nota sozinha até 1% mas não exata,
+    //    a soma só ganha se chegar MAIS perto do valor do card.
+    const livres = venda.slice().sort((a, b) => Math.abs(difDias(a.data, fechado)) - Math.abs(difDias(b.data, fechado))).slice(0, 14);
     let melhor = null;
     for (let m = 1; m < (1 << livres.length); m++) {
         const sub = livres.filter((_, i) => m & (1 << i));
         if (sub.length < 2 || sub.length > 6) continue;
         const soma = sub.reduce((s, n) => s + n.total, 0);
-        if (!bateValor(soma, valor) || sub.every(n => n.soComplemento)) continue;
+        if (!bateValor(soma, valor)) continue;
         const d = Math.abs(soma - valor);
         if (!melhor || d < melhor.d - 0.005 || (Math.abs(d - melhor.d) <= 0.005 && sub.length < melhor.sub.length)) melhor = { sub, soma, d };
     }

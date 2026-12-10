@@ -116,15 +116,19 @@ describe("checarVendasZen (auditor)", () => {
         expect((await checarVendasZen(ctx([c()], [op("Saída de brinde")])))[0].checagem).toBe("venda_sem_nota_zen");
         for (const o of ["Venda", "Venda não contribuinte", "Remessa venda futura"]) expect(await checarVendasZen(ctx([c()], [op(o)]))).toHaveLength(0);
     });
-    test("Rosman: venda + brinde somam o card (exato); brinde sozinho nunca liga", async () => {
+    test("Rosman: brinde nunca soma; card com o brinde dentro do valor vira aviso para tirar o brinde", async () => {
         const n = (num, total, o) => ({ id: Number(num), numero: num, total, data: dias(10), cab: { operacao_fiscal: o, cliente: { nome: "Rosman" } } });
-        const ctxR = { ...ctx([c({ valor: 40359 })], [n("136648", 40120, "Venda"), n("136712", 239, "Saída de brinde")]) };
         const V = require("./vendasZen.service");
-        const r = V.avaliarVenda(c({ valor: 40359 }), V.paraConferir([n("136648", 40120, "Venda"), n("136712", 239, "Saída de brinde")]));
-        expect(r).toMatchObject({ estado: "ok_soma", nota: "136648 + 136712" });
-        expect(await checarVendasZen(ctxR)).toHaveLength(0);
-        const so = V.avaliarVenda(c({ valor: 239 }), V.paraConferir([n("136712", 239, "Saída de brinde")]));
-        expect(so.estado).toBe("sem_nota");
+        const notas = [n("136648", 40120, "Venda"), n("136712", 239, "Saída de brinde")];
+        const r = V.avaliarVenda(c({ valor: 40359 }), V.paraConferir(notas));
+        expect(r).toMatchObject({ estado: "ok", nota: "136648", brindeNoCard: { nota: "136712", total: 239, valorCerto: 40120 } });
+        const a = await checarVendasZen(ctx([c({ valor: 40359 })], notas));
+        expect(a.map(x => x.checagem)).toEqual(["venda_brinde_no_card"]);
+        expect(a[0].acao).toMatch(/40\.120/);
+        expect(V.avaliarVenda(c({ valor: 40120 }), V.paraConferir(notas)).brindeNoCard).toBeNull();
+        expect(V.avaliarVenda(c({ valor: 239 }), V.paraConferir([n("136712", 239, "Saída de brinde")])).estado).toBe("sem_nota");
+        // venda 30.000 + brinde 239 não soma para um card de 30.239,50 fora de 1%? (soma não existe: só a venda conta)
+        expect(V.avaliarVenda(c({ valor: 31000 }), V.paraConferir([n("1", 30000, "Venda"), n("2", 1000, "Saída de brinde")])).estado).toBe("valor_diverge");
     });
     test("card com o CNPJ da própria empresa (Tekweld) vira achado e não liga nota", async () => {
         const n = { id: 5, numero: "5", total: 55000, data: dias(10), cab: { operacao_fiscal: "Venda", cliente: { nome: "Tekweld Importação E Comercio De Maquinas Industriais Ltda" } } };

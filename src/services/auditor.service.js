@@ -633,6 +633,14 @@ async function checarVendasZen(ctx) {
                 acao: `Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card. Se houve venda complementar, o André, o Julio ou o Bruno comenta \"Divergência justificada: venda complementar de R$ valor\" e o auditor confere se nota + complemento = card. Outro motivo real: \"Divergência justificada: motivo e valor\".${r.complementoNaoFecha ? ` ATENÇÃO: o complemento comentado (${brl(r.complementoNaoFecha.complemento)}) não fecha a conta: nota + complemento = ${brl(r.complementoNaoFecha.soma)}, card ${brl(c.valor)}, diferença ${brl(r.complementoNaoFecha.falta)}.` : ""}`,
             });
         }
+        // BRINDE DENTRO DO VALOR DO CARD (André, 10/12/2026): não há comissão sobre brinde; o card deve ter só o valor das notas de venda
+        if (r.brindeNoCard) achados.push({
+            chave: `venda_brinde_no_card:${c.id}`, grupo: "cards", checagem: "venda_brinde_no_card", severidade: "media",
+            titulo: `"${c.nome}" (${brl(c.valor)}): o valor do card inclui a nota de brinde ${r.brindeNoCard.nota} (${brl(r.brindeNoCard.total)}); a venda é ${brl(r.brindeNoCard.valorCerto)} (nota ${r.nota})${respTxt(c)}`,
+            detalhe: { ...base, nota: r.nota, notaBrinde: r.brindeNoCard.nota, valorBrinde: r.brindeNoCard.total, valorCerto: r.brindeNoCard.valorCerto },
+            link: linkCard(c.id),
+            acao: `Não há comissão sobre brinde: ajustar o valor do card para ${brl(r.brindeNoCard.valorCerto)} (só as notas de venda).`,
+        });
         // NOTA DE OUTRO MÊS (André, 10/12/2026): o mês da venda influi no cálculo da comissão; avisa quando a nota ligada é de mês diferente do fechamento
         if (r.outroMes) achados.push({
             chave: `venda_mes_zen:${c.id}`, grupo: "cards", checagem: "venda_mes_zen", severidade: "media",
@@ -771,7 +779,7 @@ const CHECAGENS = [
     { id: "pcix_produto", grupo: "cards", cobre: ["pcix_produto"], roda: checarPciXProduto2 },
     { id: "pcix_resumo", grupo: "prazos", cobre: ["pcix_resumo"], roda: checarPciXResumo },
     { id: "cheques_zen", grupo: "dinheiro", cobre: ["cheque_usado_sem_baixa", "cheque_codigo_desconhecido"], roda: checarChequesZen },
-    { id: "vendas_zen", grupo: "cards", cobre: ["venda_sem_nota_zen", "venda_valor_zen", "venda_produto_zen", "venda_sem_cnpj_zen", "venda_mes_zen", "venda_cnpj_grupo"], roda: checarVendasZen },
+    { id: "vendas_zen", grupo: "cards", cobre: ["venda_sem_nota_zen", "venda_valor_zen", "venda_produto_zen", "venda_sem_cnpj_zen", "venda_mes_zen", "venda_cnpj_grupo", "venda_brinde_no_card"], roda: checarVendasZen },
     { id: "mudancas_campos", grupo: "cards", cobre: ["mudanca_campos"], roda: checarMudancasCampos },
     { id: "pci12a_sem_resposta", grupo: "prazos", cobre: ["pci12a_sem_resposta"], roda: checarPci12aSemResposta },
     { id: "credito_fora_escopo", grupo: "dinheiro", cobre: ["credito_fora_escopo"], roda: checarCreditoForaEscopo },
@@ -836,6 +844,7 @@ const TEMAS = [
     ["classe_x_nota", "23. Classe de preço do card diferente da classe do preço da nota do ZEN (só informa)"],
     ["venda_mes_zen", "24. Nota do ZEN de outro mês que o fechamento do card (influi na comissão)"],
     ["venda_cnpj_grupo", "25. Card com o CNPJ da própria empresa (Tekweld/Boxer) no lugar do cliente"],
+    ["venda_brinde_no_card", "26. Valor do card inclui nota de brinde (sem comissão)"],
 ];
 const ORDEM_SEV = { alta: 0, media: 1, baixa: 2 };
 const ordemTema = c => { const i = TEMAS.findIndex(t => t[0] === c); return i < 0 ? TEMAS.length : i; };

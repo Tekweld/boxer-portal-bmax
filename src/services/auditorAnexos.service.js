@@ -4,8 +4,8 @@
 // A lista 1 vem da tabela de achados (bmax_auditoria_achados, resolvido_em IS NULL), não da rodada: assim ela está completa mesmo numa rodada que não rodou a conferência com o ZEN.
 // Planilha sem nenhum caso sai com a linha "Nenhum caso em aberto", para o André ver que está zerado e não achar que o anexo faltou.
 
-const CHECAGENS_NF = ["venda_valor_zen", "venda_produto_zen", "venda_sem_nota_zen", "venda_sem_cnpj_zen", "venda_mes_zen", "venda_cnpj_grupo"];
-const TIPO_NF = { venda_valor_zen: "Valor diferente", venda_mes_zen: "Nota de outro mês", venda_cnpj_grupo: "CNPJ da própria empresa", venda_produto_zen: "Produto diferente", venda_sem_nota_zen: "Sem nota no ZEN", venda_sem_cnpj_zen: "Sem CNPJ válido no card" };
+const CHECAGENS_NF = ["venda_valor_zen", "venda_produto_zen", "venda_sem_nota_zen", "venda_sem_cnpj_zen", "venda_mes_zen", "venda_cnpj_grupo", "venda_brinde_no_card"];
+const TIPO_NF = { venda_valor_zen: "Valor diferente", venda_mes_zen: "Nota de outro mês", venda_cnpj_grupo: "CNPJ da própria empresa", venda_brinde_no_card: "Card inclui brinde", venda_produto_zen: "Produto diferente", venda_sem_nota_zen: "Sem nota no ZEN", venda_sem_cnpj_zen: "Sem CNPJ válido no card" };
 const ORDEM_NF = Object.fromEntries(CHECAGENS_NF.map((c, i) => [c, i]));
 
 const brl = n => (n == null || n === "" || isNaN(Number(n)) ? "" : Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
