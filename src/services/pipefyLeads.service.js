@@ -1348,8 +1348,19 @@ async function updateLeadPipefy(id, body) {
             const rotuloPipefy = CAMPO_PIPEFY_POR_SLUG[slug];
             const campoId = rotuloPipefy && configPipe.campos[rotuloPipefy];
             if (!campoId) continue;
-            if (slug === "perfil-pci") validarPci(valor);
-            pares.push({ campoId, valor: typeof valor === "string" ? valor.trim() : valor });
+            let valorFinal = typeof valor === "string" ? valor.trim() : valor;
+            if (slug === "perfil-pci") {
+                // valida sempre na grafia formal (PIPEFY_PCI_OPCOES) ANTES de traduzir —
+                // só depois traduz pra grafia aceita pelo campo deste pipe (ex.: CRM BOXER
+                // SOLDAS exige "PCI 12A"/"PCI 12B" maiúsculo). Sem isso, aplicarCaminhoVenda
+                // (robô de 48h do PCI12) gravava "PCI 12b" cru, que o Pipefy recusa em
+                // silêncio por não bater com nenhuma opção do campo — o card nunca saía
+                // de "PCI 12" de verdade, e o seletor "Como deseja atender este lead?"
+                // continuava aparecendo mesmo com o prazo já expirado (achado 10/12/2026).
+                validarPci(valorFinal);
+                valorFinal = pciParaPipefy(nomePipe, valorFinal);
+            }
+            pares.push({ campoId, valor: valorFinal });
         }
     }
 
