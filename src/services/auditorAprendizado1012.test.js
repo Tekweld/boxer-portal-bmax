@@ -153,3 +153,20 @@ describe("Classe de preço pelo Valor total do card (sem nota)", () => {
         expect(classePeloValor({ valor: v4.toFixed(2), maquinas: ["Outro"], uf: "SP", tab }).classe).toBeNull();
     });
 });
+
+describe("classe do card x nota do ZEN: só informa", () => {
+    const { achadosClasseXNota } = require("./auditor.service");
+    const CN = require("./classePrecoNota.service");
+    const mults = [0.82143, 0.85714, 0.87857, 0.89286, 0.91429, 0.928571].map((v, i) => ({ segmento: "Boxer", categoria_grupo: "Máquinas", classe: i + 1, valor: v }));
+    const tab = CN.montarTabela({ prods: [{ codigo: "HC82", modelo: "HARDCUT82", pv_sp: 11750.44, categoria_id: 1 }], cats: [{ id: 1, categoria_grupo: "Máquinas" }], ests: [{ uf: "SP", mult_4_icms: 1, mult_total: 1.5 }], mults });
+    const itens = [{ produto_codigo: "HC82", quantidade: 1, valor_produto: 11750.44 / 0.985 * 0.89286 }];
+    const card = cls => ({ id: "9", title: "Cliente X", assignees: [{ name: "Carlos" }], fields: [{ field: { id: "classe_de_pre_o" }, value: cls }, { field: { id: "estado" }, value: "São Paulo (SP)" }] });
+    test("classe 6 no card e nota da Classe 4: informa, com responsável", () => {
+        const a = achadosClasseXNota([{ card: card("Classe 6"), itens }], tab, CN);
+        expect(a).toHaveLength(1);
+        expect(a[0].titulo).toMatch(/Classe 6.*Classe 4.*Carlos/);
+    });
+    test("classe igual, vazia ou sem nota: nada", () => {
+        expect(achadosClasseXNota([{ card: card("Classe 4"), itens }, { card: card(""), itens }, { card: card("Classe 6"), itens: [] }], tab, CN)).toEqual([]);
+    });
+});

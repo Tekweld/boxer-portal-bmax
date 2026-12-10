@@ -283,6 +283,40 @@ async function checarRepSemCadastro(ctx) {
     }));
 }
 
+// CLASSE DO CARD x NOTA DO ZEN (André, 10/12/2026): classe já preenchida NUNCA é alterada pelo auditor, mas se a nota ligada ao card indicar outra classe
+// da tabela 2 (classePrecoNota.service.js, erro ≤ 0,15%), ele INFORMA para o responsável conferir (a comissão depende da classe).
+function achadosClasseXNota(linhas, tab, CN) {
+    const out = [];
+    for (const { card, itens } of linhas) {
+        const raw = typeof card === "string" ? JSON.parse(card) : card;
+        const campo = id => { const f = (raw.fields || []).find(x => x.field && x.field.id === id); return f && f.value != null ? String(f.value) : ""; };
+        const atual = campo("classe_de_pre_o").trim();
+        const n = /^classe\s*(\d)$/i.exec(atual);
+        if (!n || !itens.length) continue;
+        const uf = (/\(([A-Z]{2})\)/.exec(campo("estado")) || [])[1] || null;
+        const r = CN.classePelaNota(itens, uf, tab);
+        if (!r.classe || r.classe === Number(n[1])) continue;
+        const resp = ((raw.assignees || [])[0] || {}).name || campo("respons_vel").replace(/[\[\]"]/g, "");
+        out.push({
+            chave: `classe_x_nota:${raw.id}`, grupo: "cards", checagem: "classe_x_nota", severidade: "media",
+            titulo: `"${String(raw.title || "").trim()}": classe no card ${atual}, mas o preço da nota do ZEN é da Classe ${r.classe}${resp ? ` · resp.: ${resp.trim()}` : ""}`,
+            detalhe: { card: String(raw.id), classeCard: atual, classeNota: r.classe, origem: r.origem, ...(resp ? { responsavel: resp.trim() } : {}) },
+            link: linkCard(raw.id),
+            acao: `Conferir qual classe foi negociada e, se for o caso, corrigir no card (a comissão depende da classe). O auditor não altera classe já preenchida. Cálculo: ${r.origem}.`,
+        });
+    }
+    return out;
+}
+async function checarClasseXNota() {
+    const CN = require("./classePrecoNota.service");
+    const linhas = await sequelize.query(`SELECT c.card_id::text AS card_id, c.card,
+            COALESCE((SELECT json_agg(json_build_object('produto_codigo', i.produto_codigo, 'quantidade', i.quantidade, 'valor_produto', i.valor_produto, 'valor_unitario', i.valor_unitario))
+               FROM bmax_venda_card_nf cn JOIN bmax_venda_nf n ON n.nf_id = cn.nf_id AND NOT COALESCE(n.devolvida, false) JOIN bmax_venda_nf_item i ON i.nf_id = n.nf_id
+              WHERE cn.card_id::text = c.card_id::text), '[]'::json) AS itens
+          FROM bmax_pipefy_cache_cards c WHERE EXISTS (SELECT 1 FROM bmax_venda_card_nf cn WHERE cn.card_id::text = c.card_id::text)`, { type: QueryTypes.SELECT });
+    return achadosClasseXNota(linhas.map(l => ({ card: l.card, itens: typeof l.itens === "string" ? JSON.parse(l.itens) : l.itens })), await CN.carregarTabela(), CN);
+}
+
 async function checarCreditosAnormais() {
     const porTipo = await sequelize.query(
         `SELECT tipo_agente, count(*)::int n, COALESCE(sum(valor),0)::float v FROM bmax_transacoes
@@ -718,6 +752,7 @@ const CHECAGENS = [
     { id: "pci12a_sem_resposta", grupo: "prazos", cobre: ["pci12a_sem_resposta"], roda: checarPci12aSemResposta },
     { id: "credito_fora_escopo", grupo: "dinheiro", cobre: ["credito_fora_escopo"], roda: checarCreditoForaEscopo },
     { id: "cnpj_proprio", grupo: "cards", cobre: ["cnpj_proprio"], roda: checarCnpjProprio },
+    { id: "classe_x_nota", grupo: "cards", cobre: ["classe_x_nota"], roda: checarClasseXNota },
     { id: "rep_sem_cadastro", grupo: "pessoas", cobre: ["rep_sem_cadastro"], roda: checarRepSemCadastro },
     { id: "rodada_perdida", grupo: "robos", cobre: ["auditor_rodada_perdida"], roda: checarRodadaPerdida },
 ];
@@ -774,6 +809,7 @@ const TEMAS = [
     ["credito_fora_escopo", "20. Comissão creditada em venda fora do escopo BMax (consumível ou fora da tabela)"],
     ["cnpj_proprio", "21. Card com o CNPJ da própria empresa (Tekweld/Boxer): teste ou cadastro errado"],
     ["rep_sem_cadastro", "22. Representante \"Outro\" ou nome fora das opções do Pipefy (ajustar no card)"],
+    ["classe_x_nota", "23. Classe de preço do card diferente da classe do preço da nota do ZEN (só informa)"],
 ];
 const ORDEM_SEV = { alta: 0, media: 1, baixa: 2 };
 const ordemTema = c => { const i = TEMAS.findIndex(t => t[0] === c); return i < 0 ? TEMAS.length : i; };
@@ -1027,5 +1063,5 @@ async function rodarAuditoria({ rodada = "manual", dryRun = false } = {}) {
 module.exports = {
     rodarAuditoria, reconciliar, montarEmail, CHECAGENS, REAVISO_DIAS, TEMAS,
     checarRodadaPerdida, checarPci12Responsavel, checarVendaSemDados, checarPciXProduto, checarMudancasCampos, checarPci12aSemResposta, checarVendasZen, checarChequesZen,
-    checarCreditoForaEscopo, achadosCreditoForaEscopo, checarCnpjProprio, achadosCnpjProprio, checarRepSemCadastro,
+    checarCreditoForaEscopo, achadosCreditoForaEscopo, checarCnpjProprio, achadosCnpjProprio, checarRepSemCadastro, achadosClasseXNota,
 };
