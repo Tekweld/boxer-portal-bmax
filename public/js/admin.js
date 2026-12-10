@@ -1320,20 +1320,62 @@ async function salvarTrocarRevendaDoUsuario(userId) {
     } catch (e) { toast(e.message || "Erro ao trocar revenda", "error"); }
 }
 
+// Pergunta (André, 10/12/2026): ao desativar/ativar uma loja de um GRUPO, oferecer fazer o mesmo em todas as lojas do grupo de uma vez
+// (o bloqueio de saque por inadimplência só vale com TODAS as lojas do grupo desativadas). -> "loja" | "grupo" | null (cancelou)
+function perguntarLojaOuGrupo(rev, outras, ativo) {
+    return new Promise(resolve => {
+        const verbo = ativo ? "ativar" : "desativar";
+        const fundo = document.createElement("div");
+        fundo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center";
+        fundo.innerHTML = `<div style="background:#fff;color:#0f172a;border-radius:12px;padding:22px 24px;max-width:460px;width:92%;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+            <h3 style="margin:0 0 10px">${ativo ? "Ativar" : "Desativar"} loja do grupo ${esc(rev.grupo)}</h3>
+            <p style="margin:0 0 8px;font-size:14px">"${esc(rev.nome)}" faz parte do grupo <b>${esc(rev.grupo)}</b>, que tem mais ${outras.length} loja(s) ${ativo ? "inativa(s)" : "ativa(s)"}: ${outras.map(o => esc(o.nome + (o.cidade ? " (" + o.cidade + ")" : ""))).join(", ")}.</p>
+            ${ativo ? "" : '<p style="margin:0 0 14px;font-size:13px;color:#b45309">O saque da revenda só fica bloqueado (ex.: inadimplência) quando TODAS as lojas do grupo estão desativadas.</p>'}
+            <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+              <button class="btn btn-sm" data-r="">Cancelar</button>
+              <button class="btn btn-sm" data-r="loja">Só esta loja</button>
+              <button class="btn btn-sm ${ativo ? "primary" : "btn-danger"}" data-r="grupo">${ativo ? "Ativar" : "Desativar"} o grupo todo (${outras.length + 1} lojas)</button>
+            </div></div>`;
+        fundo.addEventListener("click", e => {
+            const b = e.target.closest("button[data-r]");
+            if (!b && e.target !== fundo) return;
+            fundo.remove(); resolve(b ? (b.dataset.r || null) : null);
+        });
+        document.body.appendChild(fundo);
+    });
+}
+
 async function toggleRevBmax(id, ativo) {
     try {
         const token = localStorage.getItem("token");
-        const res = await adminFetch(`${API_URL}/admin/revendas-bmax/${id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ ativo })
-        });
-        if (!res.ok) { const e = await res.json(); throw new Error(e.error); }
-        const data = await res.json();
+        const rev = ADMIN_REV_BMAX.find(r => String(r.id) === String(id));
+        let ids = [id];
+        if (rev && rev.grupo) {
+            const outras = ADMIN_REV_BMAX.filter(r => String(r.id) !== String(id) && r.grupo === rev.grupo && !!r.ativo !== !!ativo);
+            if (outras.length) {
+                const escolha = await perguntarLojaOuGrupo(rev, outras, ativo);
+                if (!escolha) return;
+                if (escolha === "grupo") ids = [id, ...outras.map(o => o.id)];
+            }
+        }
+        let synced = 0;
+        const erros = [];
+        for (const rid of ids) {
+            const res = await adminFetch(`${API_URL}/admin/revendas-bmax/${rid}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ ativo })
+            });
+            if (!res.ok) { const e = await res.json().catch(() => ({})); erros.push(e.error || "erro"); continue; }
+            const data = await res.json();
+            synced += data.sync?.synced || 0;
+        }
         await loadRevendasBmax();
         renderRevendasBmax();
-        const syncMsg = data.sync?.synced ? ` (RD atualizado: ${data.sync.synced} opções)` : "";
-        toast((ativo ? "Revenda ativada" : "Revenda desativada") + syncMsg);
+        if (erros.length) throw new Error(`${ids.length - erros.length} de ${ids.length} lojas ${ativo ? "ativadas" : "desativadas"}. Erro: ${erros[0]}`);
+        const syncMsg = synced ? ` (RD atualizado: ${synced} opções)` : "";
+        const alvo = ids.length > 1 ? `Grupo ${rev.grupo} (${ids.length} lojas)` : "Revenda";
+        toast(`${alvo} ${ativo ? "ativada" : "desativada"}${ids.length > 1 ? "s" : ""}${syncMsg}`);
     } catch (e) { toast(e.message || "Erro", "error"); }
 }
 
