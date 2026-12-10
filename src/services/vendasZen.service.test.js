@@ -130,6 +130,11 @@ describe("checarVendasZen (auditor)", () => {
         // venda 30.000 + brinde 239 não soma para um card de 30.239,50 fora de 1%? (soma não existe: só a venda conta)
         expect(V.avaliarVenda(c({ valor: 31000 }), V.paraConferir([n("1", 30000, "Venda"), n("2", 1000, "Saída de brinde")])).estado).toBe("valor_diverge");
     });
+    test("nota 3% menor que o card: dica do desconto PIX/à vista (Política BMax 10.2)", async () => {
+        const r = await checarVendasZen(ctx([c({ valor: 10000 })], [{ id: 5, numero: "5", total: 9700, data: dias(10) }]));
+        expect(r[0].acao).toMatch(/desconto de 3% do PIX/);
+        expect((await checarVendasZen(ctx([c({ valor: 10000 })], [{ id: 5, numero: "5", total: 9500, data: dias(10) }])))[0].acao).not.toMatch(/PIX/);
+    });
     test("card com o CNPJ da própria empresa (Tekweld) vira achado e não liga nota", async () => {
         const n = { id: 5, numero: "5", total: 55000, data: dias(10), cab: { operacao_fiscal: "Venda", cliente: { nome: "Tekweld Importação E Comercio De Maquinas Industriais Ltda" } } };
         const r = await checarVendasZen(ctx([c({ cnpj: "99888777000166" })], [n]));

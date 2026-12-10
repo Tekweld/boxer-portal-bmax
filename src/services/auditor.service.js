@@ -624,13 +624,17 @@ async function checarVendasZen(ctx) {
                     else r.complementoNaoFecha = { complemento: j.complemento, soma, falta: c.valor - soma };
                 } else if (j) { ctx.avisos.push(`Divergência Pipefy x ZEN justificada em "${c.nome}" (card ${brl(c.valor)}, nota ${brl(r.notaTotal)}): ${j.por} em ${j.em}: "${j.texto.slice(0, 140)}". Não cobrada.`); justificada = true; }
             } catch (e) { /* sem ler os comentários: segue como divergência normal */ }
+            // POLÍTICA COMERCIAL BMax V9 (13/10/2026), 10.2: PIX/à vista tem 3% de desconto. Nota ~3% menor que o card = provável desconto à vista
+            // que ficou fora do card. Parcelado (20% + 8x) e cartão até 10x são sem juros: nunca explicam card maior que a nota.
+            const razao = c.valor ? r.notaTotal / c.valor : 0;
+            const dicaPix = razao >= 0.965 && razao <= 0.975 ? " A nota é cerca de 3% menor que o card: bate com o desconto de 3% do PIX/à vista (Política BMax 10.2). O card deve ter o valor da nota." : "";
             // (André, 10/12/2026) acima de 1% a nota NÃO é ligada ao card: a mais parecida vai só como pista
             if (!justificada) achados.push({
                 chave: `venda_valor_zen:${c.id}`, grupo: "cards", checagem: "venda_valor_zen", severidade: "media",
                 titulo: `"${c.nome}" (${brl(c.valor)}, vendido em ${base.fechadoEm}): nenhuma nota do ZEN com o mesmo valor (até 1%) entre ${dataBr(r.janela && r.janela.de)} e ${dataBr(r.janela && r.janela.ate)}. A mais parecida: nota ${r.nota} ${brl(r.notaTotal)} de ${dataBr(r.notaData)} (diferença ${brl(r.diff)}, ${(r.pct * 100).toFixed(1).replace(".", ",")}%)${respTxt(c)}`,
                 detalhe: { ...base, pista: r.nota, notaData: r.notaData, notaTotal: r.notaTotal, diferenca: r.diff, pct: r.pct },
                 link: linkCard(c.id),
-                acao: `Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card. Se houve venda complementar, o André, o Julio ou o Bruno comenta \"Divergência justificada: venda complementar de R$ valor\" e o auditor confere se nota + complemento = card. Outro motivo real: \"Divergência justificada: motivo e valor\".${r.complementoNaoFecha ? ` ATENÇÃO: o complemento comentado (${brl(r.complementoNaoFecha.complemento)}) não fecha a conta: nota + complemento = ${brl(r.complementoNaoFecha.soma)}, card ${brl(c.valor)}, diferença ${brl(r.complementoNaoFecha.falta)}.` : ""}`,
+                acao: `Conferir o valor e a data de fechamento do card com o pedido/nota da venda (o valor do card tem que ser o total da nota). Pode ser valor errado no card, faturamento parcial, ou a nota da venda está com outro CNPJ. A nota citada é só a mais parecida: o auditor não a liga ao card.${dicaPix} Se houve venda complementar, o André, o Julio ou o Bruno comenta \"Divergência justificada: venda complementar de R$ valor\" e o auditor confere se nota + complemento = card. Outro motivo real: \"Divergência justificada: motivo e valor\".${r.complementoNaoFecha ? ` ATENÇÃO: o complemento comentado (${brl(r.complementoNaoFecha.complemento)}) não fecha a conta: nota + complemento = ${brl(r.complementoNaoFecha.soma)}, card ${brl(c.valor)}, diferença ${brl(r.complementoNaoFecha.falta)}.` : ""}`,
             });
         }
         // BRINDE DENTRO DO VALOR DO CARD (André, 10/12/2026): não há comissão sobre brinde; o card deve ter só o valor das notas de venda
