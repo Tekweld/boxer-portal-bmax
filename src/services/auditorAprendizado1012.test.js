@@ -1,21 +1,18 @@
 // Ajustes de conhecimento do auditor pedidos pelo André em 10/12/2026
-const { ehInfluenciador, calcularInfluenciadores, _limparCache } = require("./influenciadores");
+const { ehInfluenciador, nomesSemCadastro } = require("./influenciadores");
 const { planejarRevendaRep, porqueNaoPreencheu, maquinaDosTextos } = require("./auditorCorrecoes.service");
 const { acharConfirmacaoMudanca, ehConfirmacaoMudanca } = require("./justificativaDivergencia.service");
 
 describe("influenciador de demanda no campo Representante", () => {
-    afterEach(() => { delete process.env.AUDITOR_INFLUENCIADORES; delete process.env.AUDITOR_NAO_INFLUENCIADORES; _limparCache(); });
-    test("lista automática: opções do Pipefy menos cadastro, pessoas da Boxer e respostas genéricas", () => {
-        const s = calcularInfluenciadores({
-            opcoes: ["Sem representante", "Caio P Mancini", "Victor VLM", "Cristina Perez", "SANTOS", "RPC - Robertinho", "Outro", "Joyce Florencio"],
-            cadastro: ["Caio P Mancini", "Victor VLM"],
-            membros: ["Cristina Perez da Silva", "André Coelho"],
-            excluir: ["Joyce Florencio"],
-        });
-        expect([...s].sort()).toEqual(["rpcrobertinho", "santos"]);
+    afterEach(() => { delete process.env.AUDITOR_INFLUENCIADORES; });
+    test("nome sem cadastro: não é representante cadastrado, nem funcionário @boxersoldas, nem influenciador", () => {
+        const usados = new Map([["Caio P Mancini", 400], ["Cristina Perez", 310], ["SANTOS", 11], ["RPC - Robertinho", 4], ["José Maria", 3], ["Sem representante", 900], ["Outro", 300], ["Fulano Externo", 1]]);
+        const r = nomesSemCadastro({ usados, cadastro: [{ nome: "Caio P Mancini" }], pessoasBoxer: [{ nome: "Cristina Perez da Silva", email: "cristina@boxersoldas.com.br" }, { nome: "Fulano Externo", email: "fulano@gmail.com" }] });
+        expect(r).toEqual([{ nome: "José Maria", cards: 3 }, { nome: "Fulano Externo", cards: 1 }]);
     });
-    test("SANTOS é influenciador por padrão; lista configurável", () => {
+    test("SANTOS e RPC - Robertinho são influenciadores por padrão; lista configurável", () => {
         expect(ehInfluenciador("SANTOS")).toBe(true);
+        expect(ehInfluenciador("rpc robertinho")).toBe(true);
         expect(ehInfluenciador(" Santos ")).toBe(true);
         expect(ehInfluenciador("Caio P Mancini")).toBe(false);
         process.env.AUDITOR_INFLUENCIADORES = "Fulano de Tal, SANTOS";
@@ -35,7 +32,7 @@ describe("motivo de não preencher (TUBOARTE)", () => {
         const p = porqueNaoPreencheu({ maquina: "", acess: false, analise: { resultado: { estado: "indefinido" }, origem: { origem: "boxer" } }, pistas: { cnpjs: [] } });
         expect(p("Revenda/Loja")).toMatch(/Máquina de interesse vazia/);
         expect(p("Representante")).toMatch(/Máquina de interesse vazia/);
-        expect(p("Classe de preço")).toMatch(/preço negociado/);
+        expect(p("Classe de preço")).toMatch(/nota do ZEN/);
     });
     test("Motor com confiança média e lead de outra origem", () => {
         expect(porqueNaoPreencheu({ maquina: '["Hardmig 325"]', acess: false, analise: { resultado: { estado: "definido", confianca: "media" }, origem: { origem: "boxer" } } })("PCI")).toMatch(/confiança media/);
@@ -68,5 +65,64 @@ describe("Máquina de interesse pelos textos do card (TUBOARTE)", () => {
         expect(maquinaDosTextos(OPC, ["orçou Hardcut 82 e Hardmig 555 MV"])).toBeNull();
         expect(maquinaDosTextos(OPC, ["comprou consumíveis", "outro"])).toBeNull();
         expect(maquinaDosTextos(OPC, [""])).toBeNull();
+    });
+});
+
+describe("Classe de preço pela nota do ZEN (tabela 2)", () => {
+    const { montarTabela, classePelaNota } = require("./classePrecoNota.service");
+    const mults = [];
+    const boxerMaq = [0.82143, 0.85714, 0.87857, 0.89286, 0.91429, 0.928571], revMaq = [0.857143, 0.928571, 0.95, 0.964286, 0.978571, 1];
+    const boxerLaser = [0.9814, 0.9906, 0.9969, 1.0032, 1.0063, 1.0095], revLaser = [0.9814, 1, 1.0226, 1.0462, 1.0673, 1.0893];
+    boxerMaq.forEach((v, i) => mults.push({ segmento: "Boxer", categoria_grupo: "Máquinas", classe: i + 1, valor: v }));
+    revMaq.forEach((v, i) => mults.push({ segmento: "Revenda", categoria_grupo: "Máquinas", classe: i + 1, valor: v }));
+    boxerLaser.forEach((v, i) => mults.push({ segmento: "Boxer", categoria_grupo: "Laser", classe: i + 1, valor: v }));
+    revLaser.forEach((v, i) => mults.push({ segmento: "Revenda", categoria_grupo: "Laser", classe: i + 1, valor: v }));
+    const tab = montarTabela({
+        prods: [{ codigo: "HC82", modelo: "HARDCUT82", pv_sp: 11750.44, categoria_id: 1 }, { codigo: "LQ1550", modelo: "LQ1550", pv_sp: 53382.99, categoria_id: 2 }, { codigo: "CONS", modelo: "Bico", pv_sp: 10, categoria_id: 3 }],
+        cats: [{ id: 1, categoria_grupo: "Máquinas" }, { id: 2, categoria_grupo: "Laser" }, { id: 3, categoria_grupo: "Outros" }],
+        ests: [{ uf: "SP", mult_4_icms: 1, mult_total: 1.5 }, { uf: "CE", mult_4_icms: 0.955, mult_total: 1.5 }],
+        mults,
+    });
+    const preco = (pv, uf, m) => pv * tab.estados.get(uf).mult_4_icms / (1 - 1.5 / 100) * m;
+    test("preço exato da Classe 4 (Boxer) vira Classe 4", () => {
+        const v = preco(11750.44, "CE", 0.89286);
+        const r = classePelaNota([{ produto_codigo: "HC82", quantidade: 1, valor_produto: v }], "CE", tab);
+        expect(r.classe).toBe(4);
+    });
+    test("laser Classe 3 Boxer, por unidade com quantidade 2", () => {
+        const v = preco(53382.99, "SP", 0.9969);
+        expect(classePelaNota([{ produto_codigo: "LQ1550", quantidade: 2, valor_produto: 2 * v }], "SP", tab).classe).toBe(3);
+    });
+    test("preço que bate com Boxer C2 e Revenda C1 ao mesmo tempo: não preenche", () => {
+        const v = preco(11750.44, "SP", 0.85714);
+        const r = classePelaNota([{ produto_codigo: "HC82", quantidade: 1, valor_produto: v }], "SP", tab);
+        expect(r.classe).toBeNull();
+        expect(r.motivo).toMatch(/mais de uma classe/);
+    });
+    test("desconto especial abaixo da Classe 1 e nota sem máquina: não preenche e explica", () => {
+        const v = preco(11750.44, "SP", 0.75);
+        expect(classePelaNota([{ produto_codigo: "HC82", quantidade: 1, valor_produto: v }], "SP", tab).motivo).toMatch(/abaixo do preço da Classe 1/);
+        expect(classePelaNota([{ produto_codigo: "CONS", quantidade: 5, valor_produto: 50 }], "SP", tab).motivo).toMatch(/não tem máquina/);
+    });
+});
+
+describe("botões do e-mail para aviso de mudança", () => {
+    const ML = require("./auditorMudancaLink.service");
+    beforeAll(() => { process.env.AUDITOR_LINK_SECRET = "teste"; });
+    test("link assinado valida; adulterado, de outra ação ou vencido não", () => {
+        const u = new URL(ML.link(42, "certa"));
+        const e = u.searchParams.get("e"), t = u.searchParams.get("t");
+        expect(ML.validar("42", "certa", e, t)).toBeNull();
+        expect(ML.validar("43", "certa", e, t)).toMatch(/inválido/);
+        expect(ML.validar("42", "voltar", e, t)).toMatch(/inválido/);
+        expect(ML.validar("42", "certa", e, t, (Number(e) + 1) * 1000)).toMatch(/vencido/);
+    });
+    test("valor anterior vira a opção do Pipefy; anterior vazio não oferece voltar", () => {
+        expect(ML.opcaoPipefy("pci", "PCI12A")).toBe("PCI 12A");
+        expect(ML.opcaoPipefy("classe", "6")).toBe("Classe 6");
+        expect(ML.opcaoPipefy("produto", "maquinas")).toBe("Máquinas");
+        const b = ML.linksDaMudanca({ id: 7, campo: "pci", antes: "", depois: "PCI10" });
+        expect(b.certa).toMatch(/\/api\/auditor\/mudanca\/7\/certa/);
+        expect(b.voltar).toBeNull();
     });
 });

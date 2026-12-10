@@ -5,7 +5,7 @@
 const GESTAO = "Gestão (André)";
 const SEM_RESPONSAVEL = "(sem responsável no card)";
 // Achados que não são de um card de venda: quem age é a gestão (André).
-const TEMAS_GESTAO = new Set(["saldo_vs_razao", "creditos_anormais", "auditor_checagem_falhou", "auditor_rodada_perdida", "robo_sem_sucesso", "robo_ultima_falhou",
+const TEMAS_GESTAO = new Set(["rep_sem_cadastro", "saldo_vs_razao", "creditos_anormais", "auditor_checagem_falhou", "auditor_rodada_perdida", "robo_sem_sucesso", "robo_ultima_falhou",
     "cheque_usado_sem_baixa", "cheque_codigo_desconhecido", "pcix_resumo", "credito_fora_escopo", "cnpj_proprio"]);
 
 const linkPipefy = id => (/^\d+$/.test(String(id)) ? `https://app.pipefy.com/open-cards/${id}` : null);

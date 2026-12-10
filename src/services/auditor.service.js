@@ -259,6 +259,28 @@ async function checarCnpjProprio(ctx) {
     return achadosCnpjProprio(await ctx.db.cardsComCnpj());
 }
 
+// NOME NO CAMPO REPRESENTANTE SEM CADASTRO (André, 10/12/2026): todo nome usado num card precisa ser influenciador (influenciadores.js), funcionário da
+// Boxer (e-mail @boxersoldas.com.br no pipe ou no Portal) ou representante cadastrado no Portal. O que sobra vira aviso para cadastrar.
+async function checarRepSemCadastro(ctx) {
+    const I = require("./influenciadores");
+    const usados = new Map();
+    for (const c of await ctx.cards()) { const r = String(c.representante || "").trim(); if (r) usados.set(r, (usados.get(r) || 0) + 1); }
+    const { sbSistemasService } = require("../config/supabaseSistemas");
+    const cadastro = await sbSistemasService("/comercial_representantes_bmax?select=nome,rd_alias,email");
+    if (!Array.isArray(cadastro)) throw new Error("cadastro de representantes ilegível");
+    const pessoas = [];
+    try { const adm = await sbSistemasService("/comercial_bmax_admins?select=nome,email"); if (Array.isArray(adm)) pessoas.push(...adm); } catch (e) { /* segue com o pipe */ }
+    const pf = ctx.pipefyFetch || require("./pipefy.service").pipefyFetch;
+    const r = await pf(`query($id: ID!) { pipe(id: $id) { members { user { name email } } } }`, { id: "307242360" });
+    for (const m of ((r && r.pipe && r.pipe.members) || [])) if (m.user) pessoas.push({ nome: m.user.name, email: m.user.email });
+    return I.nomesSemCadastro({ usados, cadastro, pessoasBoxer: pessoas }).map(x => ({
+        chave: `rep_sem_cadastro:${x.nome.toLowerCase()}`, grupo: "pessoas", checagem: "rep_sem_cadastro", severidade: "media",
+        titulo: `"${x.nome}" está no campo Representante de ${x.cards} card(s), mas não é representante cadastrado no Portal, nem funcionário da Boxer, nem influenciador`,
+        detalhe: { nome: x.nome, cards: x.cards },
+        acao: `Se for representante: cadastrar no Portal (aba Representantes, com o mesmo nome do Pipefy). Se for influenciador: incluir em AUDITOR_INFLUENCIADORES (hoje: ${I.influenciadoresAtuais().join(", ")}). Se for funcionário: o nome no Pipefy precisa bater com o usuário @boxersoldas.com.br.`,
+    }));
+}
+
 async function checarCreditosAnormais() {
     const porTipo = await sequelize.query(
         `SELECT tipo_agente, count(*)::int n, COALESCE(sum(valor),0)::float v FROM bmax_transacoes
@@ -632,9 +654,9 @@ async function checarMudancasCampos(ctx) {
     return visiveis.map(m => ({
         chave: `mudanca:${m.id}`, grupo: "cards", checagem: "mudanca_campos", severidade: m.severidade || "baixa",
         titulo: `"${m.nome}" (${m.revenda || "sem revenda"}): ${A.ROTULO_CAMPO[m.campo]} mudou de ${A.mostrarValor(m.campo, m.antes)} para ${A.mostrarValor(m.campo, m.depois)}${m.severidade === "alta" ? " (venda já creditada)" : ""}${respTxt({ responsavel: respPorCard.get(String(m.card_id)) })}`,
-        detalhe: { card: m.card_id, campo: m.campo, antes: m.antes, depois: m.depois },
+        detalhe: { card: m.card_id, campo: m.campo, antes: m.antes, depois: m.depois, botoes: require("./auditorMudancaLink.service").linksDaMudanca(m) },
         link: linkCard(m.card_id),
-        acao: (m.severidade === "alta" ? "Conferir no Extrato de Comissões se a comissão já creditada continua correta e se a mudança foi intencional." : "Conferir se a mudança foi intencional.") + " Se estiver certa, clique em \"Mudança correta\" na aba Auditor diário do Portal (ou comente \"Mudança confirmada\" no card) e o aviso some.",
+        acao: (m.severidade === "alta" ? "Conferir no Extrato de Comissões se a comissão já creditada continua correta e se a mudança foi intencional." : "Conferir se a mudança foi intencional.") + " Use os botões deste e-mail (\"Está certa\" encerra o aviso; \"Voltar\" grava o valor anterior no card) ou comente \"Mudança confirmada\" no card.",
     }));
 }
 
@@ -694,6 +716,7 @@ const CHECAGENS = [
     { id: "pci12a_sem_resposta", grupo: "prazos", cobre: ["pci12a_sem_resposta"], roda: checarPci12aSemResposta },
     { id: "credito_fora_escopo", grupo: "dinheiro", cobre: ["credito_fora_escopo"], roda: checarCreditoForaEscopo },
     { id: "cnpj_proprio", grupo: "cards", cobre: ["cnpj_proprio"], roda: checarCnpjProprio },
+    { id: "rep_sem_cadastro", grupo: "pessoas", cobre: ["rep_sem_cadastro"], roda: checarRepSemCadastro },
     { id: "rodada_perdida", grupo: "robos", cobre: ["auditor_rodada_perdida"], roda: checarRodadaPerdida },
 ];
 
@@ -748,6 +771,7 @@ const TEMAS = [
     ["cheque_codigo_desconhecido", "18. Pedido do ZEN cita cheque que não existe no Portal"],
     ["credito_fora_escopo", "20. Comissão creditada em venda fora do escopo BMax (consumível ou fora da tabela)"],
     ["cnpj_proprio", "21. Card com o CNPJ da própria empresa (Tekweld/Boxer): teste ou cadastro errado"],
+    ["rep_sem_cadastro", "22. Nome no campo Representante sem cadastro (nem representante, nem funcionário, nem influenciador)"],
 ];
 const ORDEM_SEV = { alta: 0, media: 1, baixa: 2 };
 const ordemTema = c => { const i = TEMAS.findIndex(t => t[0] === c); return i < 0 ? TEMAS.length : i; };
@@ -792,6 +816,15 @@ function blocoAnexosFixos(a) {
         Cards que não bateram com a NF do ZEN: <strong>${nf}</strong><br>Leads sem CNPJ válido (Lead e Em contato): <strong>${a.semCnpj}</strong></div>`;
 }
 
+// Botões de um clique no aviso de mudança (auditorMudancaLink.service.js)
+function botoesMudanca(a) {
+    const d = a && a.checagem === "mudanca_campos" ? (typeof a.detalhe === "string" ? JSON.parse(a.detalhe) : a.detalhe) : null;
+    const b = d && d.botoes;
+    if (!b || !b.certa) return "";
+    const btn = (href, cor, txt) => `<a href="${esc(href)}" style="display:inline-block;margin:6px 6px 0 0;background:${cor};color:#fff;text-decoration:none;padding:5px 12px;border-radius:5px;font-size:13px">${esc(txt)}</a>`;
+    return `<br>${btn(b.certa, "#1d7b3a", "✅ Está certa")}${b.voltar ? btn(b.voltar, "#e8890c", `↩️ Voltar para ${b.voltarPara}`) : ""}`;
+}
+
 function montarEmail({ novos = [], pendentes = [], lembretes = [], abertosTotal = 0, atuais = [], linhas = [], correcoes = null, anexosFixos = null }) {
     const pend = pendentes.length ? pendentes : lembretes;   // "lembretes" = nome antigo, mantido por compatibilidade
     const porChave = new Map();
@@ -801,7 +834,7 @@ function montarEmail({ novos = [], pendentes = [], lembretes = [], abertosTotal 
         const cor = COR_SEV[a.severidade] || "#6b7280";
         const resp = l.responsavel ? `<br><span style="font-size:13px">Responsável: <strong>${esc(l.responsavel)}</strong>${ehNovo ? "" : ` · aberto há ${l.dias || 0} dia(s)`}</span>` : "";
         const fundo = ehNovo ? "background:#fff6d6;border-left:4px solid #e8890c;" : "border-left:4px solid #d9dde6;";
-        return `<li style="margin:0 0 8px -18px;padding:6px 10px;list-style:none;${fundo}">${ehNovo ? '<span style="background:#e8890c;color:#fff;font-size:11px;font-weight:bold;padding:1px 6px;border-radius:8px">NOVO</span> ' : ""}<span style="color:${cor};font-weight:bold">${esc((a.severidade || "").toUpperCase())}</span> ${esc(R.semSufixoResp(a.titulo))}${resp}${a.acao ? `<br><span style="color:#555;font-size:13px">O que fazer: ${esc(a.acao)}</span>` : ""}${a.link ? ` &nbsp;<a href="${esc(a.link)}">abrir card</a>` : ""}</li>`;
+        return `<li style="margin:0 0 8px -18px;padding:6px 10px;list-style:none;${fundo}">${ehNovo ? '<span style="background:#e8890c;color:#fff;font-size:11px;font-weight:bold;padding:1px 6px;border-radius:8px">NOVO</span> ' : ""}<span style="color:${cor};font-weight:bold">${esc((a.severidade || "").toUpperCase())}</span> ${esc(R.semSufixoResp(a.titulo))}${resp}${a.acao ? `<br><span style="color:#555;font-size:13px">O que fazer: ${esc(a.acao)}</span>` : ""}${a.link ? ` &nbsp;<a href="${esc(a.link)}">abrir card</a>` : ""}${botoesMudanca(a)}</li>`;
     };
     const bloco = (titulo, lista, ehNovo) => {
         if (!lista.length) return "";
@@ -860,7 +893,7 @@ async function rodarAuditoria({ rodada = "manual", dryRun = false } = {}) {
                     : "Definir quem é o responsável e preencher os dois campos (cabeçalho e formulário)." });
         }
         for (const e of correcoes.erros) ctx.avisos.push(`Correção do card ${e.card}: ${e.erro}`);
-        try { const inf = require("./influenciadores").influenciadoresAtuais(); if (inf.length) ctx.avisos.push(`Influenciadores de demanda reconhecidos no campo Representante (não são cobrados nem trocados): ${inf.join(", ")}. Lista automática: opções do Pipefy que não são representante cadastrado no Portal nem pessoa da Boxer.`); } catch (e) { /* só informativo */ }
+        try { const inf = require("./influenciadores").influenciadoresAtuais(); if (inf.length) ctx.avisos.push(`Influenciadores de demanda reconhecidos no campo Representante (não são cobrados nem trocados): ${inf.join(", ")}. Para mudar: variável AUDITOR_INFLUENCIADORES na Vercel.`); } catch (e) { /* só informativo */ }
     } catch (e) {
         erros++;
         logger.error({ message: "Auditor: correções automáticas falharam", error: e.message });
@@ -992,5 +1025,5 @@ async function rodarAuditoria({ rodada = "manual", dryRun = false } = {}) {
 module.exports = {
     rodarAuditoria, reconciliar, montarEmail, CHECAGENS, REAVISO_DIAS, TEMAS,
     checarRodadaPerdida, checarPci12Responsavel, checarVendaSemDados, checarPciXProduto, checarMudancasCampos, checarPci12aSemResposta, checarVendasZen, checarChequesZen,
-    checarCreditoForaEscopo, achadosCreditoForaEscopo, checarCnpjProprio, achadosCnpjProprio,
+    checarCreditoForaEscopo, achadosCreditoForaEscopo, checarCnpjProprio, achadosCnpjProprio, checarRepSemCadastro,
 };

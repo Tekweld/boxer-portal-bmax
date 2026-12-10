@@ -533,6 +533,16 @@ async function verificarVendidos(cards, d, opts = {}) {
                 if (!base.representante.trim()) { const nome = Ag.opcaoDoPipefy(opc.representante, r5.representante || "Sem representante"); if (nome) planos.push({ campo: "representante", rotulo: "Representante", lacuna: "Representante", para: nome, origem: why + (r5.representante ? `: representante ${r5.representante}` : ": cobertura sem representante") }); }
             }
         }
+        // CLASSE DE PREÇO VAZIA (André, 10/12/2026): sai do preço da nota do ZEN ligada ao card (classePrecoNota.service.js); sem nota ou preço fora da tabela, diz o motivo
+        let motivoClasse = null;
+        if (!campoDoCard(raw, "classe_de_pre_o").trim() && d.classeDaNota) {
+            try {
+                const uf = (/\(([A-Z]{2})\)/.exec(campoDoCard(raw, "estado")) || [])[1] || null;
+                const cn = await d.classeDaNota(c.id, uf);
+                if (cn && cn.classe) planos.push({ campo: "classe_de_pre_o", rotulo: "Classe de preço", lacuna: "Classe de preço", para: `Classe ${cn.classe}`, origem: cn.origem });
+                else motivoClasse = cn ? cn.motivo : null;
+            } catch (e) { motivoClasse = "não consegui ler a nota do ZEN nesta rodada"; }
+        }
         const maqAtual = campoDoCard(raw, "m_quina_de_interesse").replace(/[\[\]"\s]/g, "");
         if (!maqAtual) {
             const opcM = (await opcoesRevendaRep(d).catch(() => ({}))).maquina;
@@ -596,7 +606,7 @@ async function verificarVendidos(cards, d, opts = {}) {
         if (falta.length) {
             for (const l of falta) r.porCampo[l.campo] = (r.porCampo[l.campo] || 0) + 1;
             // POR QUE NÃO PREENCHEU (André, 10/12/2026): cada campo que ficou vazio sai com o motivo, para a equipe saber o que fazer (ex.: TUBOARTE)
-            const porque = porqueNaoPreencheu({ maquina: campoDoCard(raw, "m_quina_de_interesse"), acess, analise: an, pistas });
+            const porque = porqueNaoPreencheu({ maquina: campoDoCard(raw, "m_quina_de_interesse"), acess, analise: an, pistas, motivoClasse });
             r.alertas.push({ card: c.id, titulo: c.titulo, link, tipo: "vendido_incompleto", motivo: `card vendido com campo obrigatório vazio: ${falta.map(l => l.campo + (l.sugestao ? ` (${l.sugestao})` : "") + (porque(l.campo) ? ` [não preenchi: ${porque(l.campo)}]` : "")).join("; ")}` });   // (10/12/2026) campo VAZIO é sempre gravado (podeGravarVazio), então não há mais "proposta só com aprovação" aqui
         }
     }
@@ -605,7 +615,7 @@ async function verificarVendidos(cards, d, opts = {}) {
 }
 
 // Motivo, em linguagem simples, de o auditor não ter preenchido um campo obrigatório da venda. analise = resposta do Motor PCI (undefined = não consultado).
-function porqueNaoPreencheu({ maquina, acess, analise, pistas }) {
+function porqueNaoPreencheu({ maquina, acess, analise, pistas, motivoClasse = null }) {
     const maq = String(maquina || "").replace(/[\[\]"]/g, "").trim();
     const doMotor = () => {
         if (acess) return "o item vendido é consumível/acessório, sem revenda/representante de máquina";
@@ -621,7 +631,7 @@ function porqueNaoPreencheu({ maquina, acess, analise, pistas }) {
     };
     return campo => {
         if (campo === "PCI" || campo === "Revenda" || campo === "Revenda/Loja" || campo === "Representante") return doMotor();
-        if (campo === "Classe de preço") return "a classe depende do preço negociado; o auditor não adivinha (ver o pedido/NF)";
+        if (campo === "Classe de preço") return motivoClasse || "a classe sai do preço da nota do ZEN, e este card ainda não tem nota ligada";
         if (campo === "CNPJ") return pistas && pistas.cnpjs && pistas.cnpjs.length > 1 ? "há mais de um CNPJ nas notas/comentários" : "nenhum CNPJ escrito nas notas/comentários";
         if (campo === "Valor total") return "o campo Produtos não tem uma única linha \"1x\" com o valor";
         if (campo === "Responsável") return "sem responsável no topo nem no formulário";
@@ -646,6 +656,7 @@ async function rodar({ modo = modoAtual(), deps = {} } = {}) {
     const cards = linhas.map(r => (typeof r.card === "string" ? JSON.parse(r.card) : r.card));
     const membros = indexarMembros(((await d.pipefyFetch(`query($id: ID!) { pipe(id: $id) { members { user { id name email } } } }`, { id: PIPE_ID })).pipe.members || []).map(m => m.user));
     await require("./influenciadores").carregarInfluenciadores({ pipefyFetch: d.pipefyFetch });   // lista automática (opções do Pipefy - cadastro - pessoas da Boxer)
+    if (!d.classeDaNota) { const CN = require("./classePrecoNota.service"); d.classeDaNota = async (cardId, uf) => CN.classePelaNota(await CN.itensDoCard(sequelize, cardId), uf, await CN.carregarTabela()); }
     let _ctxMotor = null;
     d.contextoMotor = async () => (_ctxMotor = _ctxMotor || await d.motor.carregarContexto());
     d.papeis = new Map();

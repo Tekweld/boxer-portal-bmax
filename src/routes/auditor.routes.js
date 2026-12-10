@@ -26,22 +26,30 @@ router.get("/achados", ...soAdmin, async (req, res) => {
     }
 });
 
-// "Mudança correta" (André, 10/12/2026): um clique na aba Auditor diário encerra o aviso de mudança de PCI/produto/classe. Apaga a mudança registrada
-// (o retrato do card já está atualizado, então ela não volta) e marca o achado como resolvido. Fica no log de auditoria quem confirmou.
-router.post("/achados/:id/confirmar-mudanca", ...soAdmin, sensitiveActionRateLimit, async (req, res) => {
+// Botões do e-mail do auditor ("Está certa" / "Voltar para X") para o aviso de mudança de PCI/produto/classe. Sem login: o link é assinado e vale 14 dias.
+// GET só mostra a página com o botão (pré-visualizador de e-mail não executa nada); POST executa. Ver auditorMudancaLink.service.js.
+const ML = require("../services/auditorMudancaLink.service");
+router.get("/mudanca/:id/:acao", async (req, res) => {
+    const erro = ML.validar(req.params.id, req.params.acao, req.query.e, req.query.t);
+    if (erro) return res.status(400).send(ML.pagina("Link do auditor", `<p>${ML.esc(erro)}</p>`));
     try {
-        const [a] = await sequelize.query(`SELECT id, chave, checagem, titulo FROM bmax_auditoria_achados WHERE id = :id AND resolvido_em IS NULL`, { replacements: { id: Number(req.params.id) }, type: QueryTypes.SELECT });
-        if (!a) return res.status(404).json({ error: "Achado não encontrado ou já resolvido." });
-        const m = /^mudanca:(\d+)$/.exec(a.chave || "");
-        if (a.checagem !== "mudanca_campos" || !m) return res.status(400).json({ error: "Só aviso de mudança de PCI/produto/classe pode ser confirmado aqui." });
-        await sequelize.query(`DELETE FROM bmax_auditoria_card_mudancas WHERE id = :m`, { replacements: { m: Number(m[1]) } });
-        await sequelize.query(`UPDATE bmax_auditoria_achados SET resolvido_em = now() WHERE id = :id`, { replacements: { id: a.id } });
-        const quem = (req.user && (req.user.username || req.user.email || req.user.name)) || "admin";
-        try { await require("../services/audit.service").registrarAgente({ action: "auditor_mudanca_confirmada", entityType: "auditoria_achado", entityId: String(a.id), metadata: { chave: a.chave, titulo: a.titulo }, username: quem }); } catch (e) { /* log é complementar */ }
-        res.json({ ok: true });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+        const m = await ML.buscar(sequelize, req.params.id);
+        if (!m) return res.send(ML.pagina("Aviso já encerrado", "<p>Este aviso de mudança já foi encerrado. Nada a fazer.</p>"));
+        const A = require("../services/auditorCards.service");
+        const voltar = req.params.acao === "voltar", para = ML.opcaoPipefy(m.campo, m.valor_antes);
+        const pergunta = voltar ? `Voltar ${A.ROTULO_CAMPO[m.campo]} de <b>${ML.esc(m.nome)}</b> para <b>${ML.esc(para || "?")}</b> no Pipefy?` : `Confirmar que a mudança em <b>${ML.esc(m.nome)}</b> está certa e encerrar o aviso?`;
+        res.send(ML.pagina(voltar ? "Voltar ao valor anterior" : "Mudança está certa", `<p>${A.ROTULO_CAMPO[m.campo]}: ${ML.esc(A.mostrarValor(m.campo, m.valor_antes))} → ${ML.esc(A.mostrarValor(m.campo, m.valor_depois))}</p><p>${pergunta}</p>
+            <form method="post" action="${ML.esc(req.originalUrl)}"><button type="submit" style="background:${voltar ? "#e8890c" : "#1d7b3a"};color:#fff;border:0;border-radius:6px;padding:12px 22px;font-size:16px;cursor:pointer">${voltar ? "↩️ Sim, voltar" : "✅ Sim, está certa"}</button></form>
+            <p style="margin-top:16px"><a href="https://app.pipefy.com/open-cards/${ML.esc(m.card_id)}">abrir o card no Pipefy</a></p>`));
+    } catch (err) { res.status(500).send(ML.pagina("Erro", `<p>${ML.esc(err.message)}</p>`)); }
+});
+router.post("/mudanca/:id/:acao", sensitiveActionRateLimit, async (req, res) => {
+    const erro = ML.validar(req.params.id, req.params.acao, req.query.e, req.query.t);
+    if (erro) return res.status(400).send(ML.pagina("Link do auditor", `<p>${ML.esc(erro)}</p>`));
+    try {
+        const r = await ML.executar(req.params.id, req.params.acao, { sequelize });
+        res.status(r.ok ? 200 : 400).send(ML.pagina(r.ok ? "Pronto" : "Não foi possível", `<p>${ML.esc(r.texto)}</p>`));
+    } catch (err) { res.status(500).send(ML.pagina("Erro", `<p>${ML.esc(err.message)}</p>`)); }
 });
 
 router.get("/execucoes", ...soAdmin, async (req, res) => {
