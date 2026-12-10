@@ -95,7 +95,9 @@ function montarPlano(analise, opcoes = {}, { goLive = "2026-11-30", preservarPci
     if (!rev) avisosCampo.push(`revenda "${revNome}" não encontrada nas opções do Pipefy`); else poe("revenda_loja", "Revenda/Loja", c.revenda, rev);
     const repNome = r.representante || "Sem representante";
     const rep = opcaoDoPipefy(opcoes.representante, repNome);
-    if (!rep) avisosCampo.push(`representante "${repNome}" não encontrado nas opções do Pipefy`); else poe("representante", "Representante", c.representante, rep);
+    // influenciador de demanda no campo Representante (indicou o negócio e fica com a comissão): nunca é trocado pelo representante da cobertura (André, 10/12/2026)
+    if (require("./influenciadores").ehInfluenciador(c.representante)) { /* mantém */ }
+    else if (!rep) avisosCampo.push(`representante "${repNome}" não encontrado nas opções do Pipefy`); else poe("representante", "Representante", c.representante, rep);
     // Segmento (só com produto identificado)
     if (r.segmentoSugerido) { const seg = opcaoDoPipefy(opcoes.segmento, r.segmentoSugerido); if (seg) poe("segmento_de_produto", "Segmento de produto", c.segmento, seg); }
     // CEP: só preenche o que está vazio, usando o cadastro do CNPJ (nunca troca um CEP existente)

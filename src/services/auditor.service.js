@@ -91,6 +91,16 @@ function criarContexto({ dryRun, rodada = "manual" }) {
                     `SELECT id, card_id, campo, valor_antes, valor_depois, nome, revenda, severidade, detectado_em FROM bmax_auditoria_card_mudancas
                       WHERE detectado_em > now() - make_interval(days => :d) ORDER BY detectado_em DESC`, { replacements: { d: DIAS_MUDANCA_ABERTA }, type: QueryTypes.SELECT });
             },
+            // Campos que os ROBÔS mudaram nos últimos dias (auditor em bmax_auditoria_correcoes, Agente PCI no AuditLogs): "card:campo" com campo = pci/produto/classe
+            async mudancasDosRobos(dias = 7) {
+                const mapa = { perfil_pci: "pci", segmento_de_produto: "produto", classe_de_pre_o: "classe" };
+                const out = new Set();
+                const cor = await sequelize.query(`SELECT card_id::text AS card, campo FROM bmax_auditoria_correcoes WHERE criado_em > now() - make_interval(days => :d) AND campo IN ('perfil_pci','segmento_de_produto','classe_de_pre_o')`, { replacements: { d: dias }, type: QueryTypes.SELECT });
+                for (const r of cor) out.add(`${r.card}:${mapa[r.campo]}`);
+                const ag = await sequelize.query(`SELECT entity_id AS card, metadata FROM "AuditLogs" WHERE username = 'agente-pci' AND action = 'agente_pci_gravou' AND "createdAt" > now() - make_interval(days => :d)`, { replacements: { d: dias }, type: QueryTypes.SELECT });
+                for (const r of ag) { const m = typeof r.metadata === "string" ? JSON.parse(r.metadata) : (r.metadata || {}); for (const x of m.campos || []) if (mapa[x.campo]) out.add(`${r.card}:${mapa[x.campo]}`); }
+                return out;
+            },
             // grava as mudanças e atualiza o retrato (só as linhas novas ou alteradas) na mesma transação
             async gravar(mudancas, linhas) {
                 await sequelize.transaction(async (transaction) => {
@@ -605,12 +615,26 @@ async function checarMudancasCampos(ctx) {
     const respPorCard = new Map(cards.map(c => [String(c.id), c.responsavel]));
     const recentes = (await ctx.db.mudancasRecentes()).map(r => ({ ...r, antes: r.valor_antes, depois: r.valor_depois }));
     const emMemoria = ctx.dryRun ? novasMudancas.map(m => ({ ...m, id: `novo:${m.card_id}:${m.campo}` })) : [];
-    return [...recentes, ...emMemoria].map(m => ({
+    // (André, 10/12/2026) 1) mudança feita pelo próprio auditor ou pelo Agente PCI não é aviso (ex.: Ilton, PCI 10 -> 11 pelo Motor com confiança alta: o
+    // comentário do robô já explica no card); 2) pessoa autorizada comenta "Mudança confirmada" no card e o aviso some.
+    let dosRobos = new Set();
+    try { dosRobos = await ctx.db.mudancasDosRobos(); } catch (e) { /* sem a lista: mostra tudo, como antes */ }
+    const lerCom = ctx.comentariosCard || (id => require("./pipefy.service").getCardComments(id));
+    const { acharConfirmacaoMudanca } = require("./justificativaDivergencia.service");
+    const visiveis = [];
+    for (const m of [...recentes, ...emMemoria]) {
+        if (dosRobos.has(`${m.card_id}:${m.campo}`)) continue;
+        let conf = null;
+        try { conf = acharConfirmacaoMudanca(await lerCom(String(m.card_id)), m.detectado_em ? new Date(new Date(m.detectado_em).getTime() - 86400000) : null); } catch (e) { /* sem comentários: segue o aviso */ }
+        if (conf) { ctx.avisos.push(`Mudança confirmada em "${m.nome}" (${A.ROTULO_CAMPO[m.campo]} ${A.mostrarValor(m.campo, m.antes)} → ${A.mostrarValor(m.campo, m.depois)}): ${conf.por} em ${conf.em}.`); continue; }
+        visiveis.push(m);
+    }
+    return visiveis.map(m => ({
         chave: `mudanca:${m.id}`, grupo: "cards", checagem: "mudanca_campos", severidade: m.severidade || "baixa",
         titulo: `"${m.nome}" (${m.revenda || "sem revenda"}): ${A.ROTULO_CAMPO[m.campo]} mudou de ${A.mostrarValor(m.campo, m.antes)} para ${A.mostrarValor(m.campo, m.depois)}${m.severidade === "alta" ? " (venda já creditada)" : ""}${respTxt({ responsavel: respPorCard.get(String(m.card_id)) })}`,
         detalhe: { card: m.card_id, campo: m.campo, antes: m.antes, depois: m.depois },
         link: linkCard(m.card_id),
-        acao: m.severidade === "alta" ? "Conferir no Extrato de Comissões se a comissão já creditada continua correta e se a mudança foi intencional." : "Conferir se a mudança foi intencional.",
+        acao: (m.severidade === "alta" ? "Conferir no Extrato de Comissões se a comissão já creditada continua correta e se a mudança foi intencional." : "Conferir se a mudança foi intencional.") + " Se estiver certa, comente no card \"Mudança confirmada\" (André, Julio ou Bruno) e o aviso some na próxima rodada.",
     }));
 }
 
@@ -824,7 +848,7 @@ async function rodarAuditoria({ rodada = "manual", dryRun = false } = {}) {
         checagensOk.push("correcao_duvida", "auditor_checagem_falhou:correcoes");
         for (const x of correcoes.duvidas) {
             atuais.push({ chave: `correcao_duvida:${x.tipo}:${x.card}`, grupo: "cards", checagem: "correcao_duvida", severidade: "media",
-                titulo: `"${x.titulo}": ${x.motivo}`, detalhe: { card: x.card, tipo: x.tipo, motivo: x.motivo }, link: x.link,
+                titulo: `"${x.titulo}": ${x.motivo}`, detalhe: { card: x.card, tipo: x.tipo, motivo: x.motivo, ...(x.responsavel ? { responsavel: x.responsavel } : {}) }, link: x.link,
                 acao: x.tipo === "etiqueta" ? "Definir no Pipefy se o card é da Indústria e marcar a etiqueta."
                     : x.tipo === "sem_pci_incoerente" ? "Conferir no card: o PCI está como \"Sem PCI\" mas o Motor indica um PCI de máquina/laser/robô. Se o produto for mesmo desse tipo, trocar o PCI e escolher a classe de preço; se não for, nada a fazer."
                     : x.tipo === "vendido_incompleto" ? "Preencher no Pipefy o que falta no card vendido (PCI, CNPJ, valor total, revenda/representante): comissão e histórico da revenda dependem disso. O auditor já preencheu o que tinha certeza."

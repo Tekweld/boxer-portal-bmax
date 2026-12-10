@@ -23,4 +23,15 @@ function acharJustificativa(comentarios, { lista = autorizados() } = {}) {
     return { por: c.author.name, em: String(c.created_at || "").slice(0, 10), texto: String(c.text || "").trim().slice(0, 300) };
 }
 
-module.exports = { acharJustificativa, ehJustificativa, autorizados };
+// MUDANÇA CONFIRMADA (André, 10/12/2026): para o aviso de mudança de PCI/produto/classe, a pessoa autorizada comenta no card "Mudança confirmada" (pode
+// completar com o motivo) e o auditor deixa de mostrar o aviso. Vale o comentário feito DEPOIS da mudança.
+const ehConfirmacaoMudanca = texto => /mudanca\s+(de\s+pci\s+|de\s+produto\s+|de\s+classe\s+)?(confirmada|correta|intencional)/.test(semAcento(texto));
+function acharConfirmacaoMudanca(comentarios, desde, { lista = autorizados() } = {}) {
+    const t0 = desde ? new Date(desde).getTime() : 0;
+    const ok = (comentarios || []).filter(c => c && autorizado(c.author && c.author.name, lista) && ehConfirmacaoMudanca(c.text) && new Date(c.created_at).getTime() >= t0);
+    if (!ok.length) return null;
+    const c = ok.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    return { por: c.author.name, em: String(c.created_at || "").slice(0, 10), texto: String(c.text || "").trim().slice(0, 300) };
+}
+
+module.exports = { acharJustificativa, ehJustificativa, autorizados, acharConfirmacaoMudanca, ehConfirmacaoMudanca };
