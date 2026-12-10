@@ -5,24 +5,29 @@ metadata:
   type: project
 ---
 
-# Pendências atuais do Portal BMax (atualizada em 09/12/2026, fim do dia)
+# Pendências atuais do Portal BMax (atualizada em 10/12/2026, fim do dia)
 
 Esta é a lista atual. A mesma lista está na seção 6 do `Documentação/Registro_Mudancas_Portal_BMax_23-25-11-2026.md` (até 25/11) e no `Documentação/Registro_Mudancas_Portal_BMax_26-27-11-2026.md` (26 e 27/11). `project_bmax_pendencias.md` é só histórico de novembro e não vale mais.
 
-## PRÓXIMOS PASSOS (combinado em 09/12/2026 para 10/12/2026) — começar por aqui
+## PRÓXIMOS PASSOS (combinado em 10/12/2026 para 11/12/2026) — começar por aqui
 
-Registro do dia: `Documentação/Registro_Mudancas_Portal_BMax_09-12-2026.md`.
+Registros: `Documentação/Registro_Mudancas_Portal_BMax_10-12-2026.md` (10/12) e `..._09-12-2026.md` (09/12). Auditor de 10/12 no ar desde 14:26 BRT (merge 2588add, junto com a correção PCI12 do Ayrton 9dc2d35).
 
-**Conferências de 10/12 (antes de ligar qualquer chave):**
-1. **Hugo Carpanese:** saldo voltou a R$ 0 depois da rodada de comissões das 18:00 UTC de 09/12, sem débitos novos (reparo do `lead_id`, commit 115820b).
-2. **Cheques baixados** pelo robô `cheques-zen` (08:30 UTC): Luitex BMAX-2026-31405 (pedido 59899) e Eletro Solda BMAX-2026-89139 (pedido 60283) devem estar "utilizado".
-3. **E-mail da manhã do Auditor** traz os 2 anexos fixos (cards x NF do ZEN e leads sem CNPJ válido) e o tema 20 (`credito_fora_escopo`) com 0 casos.
-4. **BAV** rodou com a regra nova do 12A (data de atualização de `crm_cards`).
-5. **Motor** (vendedor técnico por município): lead de Alfenas mostra Max; lead do Rio de Janeiro mostra Carlos.
-6. **Luitex com saldo −R$ 34,01** depois do estorno fora do escopo: decidir se fica negativo (abate em crédito futuro) ou se ajusta.
-7. Se 1 a 5 estiverem certos, **com autorização do André:** `PCI12A_TROCA_ETIQUETA=ligado` na Vercel + redeploy, e remover `AGENTE_PCI_LIMITE_DIA`, `AGENTE_PCI_LIMITE_ATE` e `AGENTE_PCI_REVISAO_DESDE`.
+**Conferir no e-mail do Auditor de 11/12 (06h) — primeira rodada com as regras de 10/12:**
+1. **Botões nos avisos de mudança** ("✅ Está certa" / "↩️ Voltar para X"): aparecem, abrem a página do Portal e, no primeiro uso real, encerram o aviso (e o "Voltar" grava o valor anterior no Pipefy com comentário). Nunca foram usados de verdade.
+2. **Tema 22** (`rep_sem_cadastro`): só "Outro" (≈12 cards fora de Perdidos) e nome fora das opções do Pipefy. Nenhum representante/funcionário Boxer de fora do BMax (Joyce, José Maria etc.) pode aparecer.
+3. **Tema 23** (`classe_x_nota`): os 6 cards da planilha `Projeto BMax/Classe_de_preco_card_x_nota_ZEN_10-12-2026.xlsx` (Autolife, Biosafe, Jsp Glass, Flavio Alves, Paulo Zortaka, Amilton). **André decide a classe certa de cada um** (o auditor nunca altera classe preenchida).
+4. **Classe de preço preenchida sozinha** (vendas desde 01/12/2026): conferir os primeiros casos (origem "nota do ZEN" ou "Valor total do card") no comentário do card.
+5. **TUBOARTE (1484064375):** deve receber CEP 63475000, Representante "Sem representante" e Máquina "Hardcut 82". Revenda fica pendente: não existe a opção "Sem revenda" no campo Revenda/Loja do Pipefy (decidir se cria).
+6. **Fila das vendas:** a mensagem passa a dizer "fila de N vendas com pendência" (≈135) e as vendas só de CEP saem em lote de 25.
+
+**Conferências de 10/12 que ficaram sem confirmação (levar para 11/12):** saldo do Hugo em R$ 0; baixa dos 2 cheques (Luitex BMAX-2026-31405, Eletro Solda BMAX-2026-89139); anexos fixos + tema 20 no e-mail; BAV com a regra nova do 12A; Motor Alfenas = Max e Rio = Carlos; decisão do saldo −R$ 34,01 da Luitex. Depois, **com autorização do André**: `PCI12A_TROCA_ETIQUETA=ligado` + redeploy e remover `AGENTE_PCI_LIMITE_DIA`, `AGENTE_PCI_LIMITE_ATE`, `AGENTE_PCI_REVISAO_DESDE`.
+
+**Fora do Portal:** a integração da IA Stegia (usa a conta do Goy Almeida) grava VAZIO no campo "Responsável" (caso Teixeira e Francisco 1489441738); o auditor recompõe na rodada seguinte, mas o ideal é a Stegia não escrever o campo vazio.
 
 **Abertos que continuam (em ordem sugerida):** decisões da margem (item 22); caso Rosman (13); representantes no Pipefy (16); resumo do Agente PCI também às 13h (32); despachante/crons (5 a 7); token do Pipefy (11); telas sem teste (38, 39, 55); pendência 58 (meta ~mar/2027); cobertura com 3,5 mil municípios "Interno - Cris" (37).
+
+**Feito em 10/12 (no ar):** CNPJ da própria empresa (Tekweld) some da revenda/representante e tema 21 (4b860b5); aprendizado do auditor com os casos do e-mail (9723908, 6ff629c, 78bf664, d1b304b, 8852a82): consumível em venda = "Sem PCI", CEP também no legado, 12A vendido pela revenda fora da cobrança (só CEP), motivo por campo não preenchido, responsável do próprio card, mudanças dos robôs não viram aviso, "Mudança confirmada" por comentário e botões no e-mail, Máquina de interesse pelos textos do card, fila de vendas priorizada, influenciadores SANTOS e RPC - Robertinho, nomes do Pipefy no Representante nunca trocados, checagens 22 e 23, classe de preço pela nota do ZEN/valor do card. Bianca Trevizan (CNPJ da Tekweld) movida para Perdidos pelo André; Viviane Gueiros Belo é venda real.
 
 **Feito em 09/12 (detalhes no fim do arquivo):** Auditor em modo gravar (4700da6); bug do débito sem `lead_id` (115820b) + reparo do Hugo; baixa automática de cheques (0310c2d); 12A vendido → RD: BMAX (Portal e5fdeeb em simulação, BAV 11b1022); DDD 35 → Max e vendedor técnico do Motor por município (item 36, Motor ca9b47b, carga 87f7c09); anexos fixos do Auditor (e1d4b37); rota `/api/auditor/resumo-bav` (c0fa753, outra sessão); estorno pontual de 18 vendas fora do escopo (R$ 1.469,14) e checagem `credito_fora_escopo` (7a95b97, no ar).
 
